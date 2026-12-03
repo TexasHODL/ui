@@ -44,12 +44,14 @@ test("the scheduled-start card shows the late-registration select defaulted to o
     const select = screen.getByTestId("late-registration") as HTMLSelectElement;
     expect(select).toHaveValue("0");
     expect(screen.getByTestId("tournament-start")).toBeInTheDocument();
+    // Default is off (0); the SDK refuses 0, so params leaves it out.
+    expect(submit(ref)).not.toHaveProperty("lateRegistrationLevels");
     fireEvent.change(select, { target: { value: "6" } });
     expect(select).toHaveValue("6");
-    // The choice is kept off CreateTournamentParams until the SDK and chain accept it.
+    // A value above 0 must reach the SDK params, or the tournament is created with late registration off.
     const params = submit(ref);
     expect(params).toBeDefined();
-    expect(params).not.toHaveProperty("lateRegistrationLevels");
+    expect(params?.lateRegistrationLevels).toBe(6);
 });
 
 test("a host form can own seats-per-table in the Max Players slot", () => {
