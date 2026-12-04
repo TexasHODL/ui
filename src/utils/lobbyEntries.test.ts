@@ -38,6 +38,12 @@ describe("filterLobbyTournamentCards", () => {
         expect(filterLobbyTournamentCards([open, finished], { search: "", openOnly: true })).toEqual([open]);
     });
 
+    it("keeps a started tournament in late registration when only open tables are requested", () => {
+        const lateReg = card({ tournamentId: "0xlate", phase: "running", lateEntryOpen: true });
+        const closed = card({ tournamentId: "0xclosed", phase: "running", lateEntryOpen: false });
+        expect(filterLobbyTournamentCards([open, lateReg, closed, finished], { search: "", openOnly: true }).map(c => c.tournamentId)).toEqual(["0xopen", "0xlate"]);
+    });
+
     it("matches a generated or stored name, or the tournament id", () => {
         expect(filterLobbyTournamentCards([open, finished], { search: "roulette", openOnly: false }).map(c => c.tournamentId)).toEqual(["0xfin"]);
         expect(filterLobbyTournamentCards([open, finished], { search: "0xopen", openOnly: false }).map(c => c.tournamentId)).toEqual(["0xopen"]);
@@ -90,6 +96,22 @@ describe("sortLobbyEntries", () => {
             "cash-full",
             "sng-started"
         ]);
+    });
+
+    it("lists a started MTT still in late registration with the open events until the window closes", () => {
+        const lateRegMtt = entry({ kind: "mtt", card: card({ tournamentId: "0xlate", phase: "running", startsAtMs: 500, registered: 2, lateEntryOpen: true }) });
+        const sorted = sortLobbyEntries([finishedMtt, runningMtt, joinableCash, laterOpenMtt, lateRegMtt, openMtt], { sort: "activity", nowMs });
+        expect(sorted.map(item => (item.kind === "mtt" ? item.card.tournamentId : item.game.gameId))).toEqual([
+            "0xlate",
+            "0xopen",
+            "0xlater",
+            "cash-open",
+            "0xrun",
+            "0xfin"
+        ]);
+        const closedMtt = entry({ kind: "mtt", card: card({ tournamentId: "0xlate", phase: "running", startsAtMs: 500, registered: 2, lateEntryOpen: false }) });
+        const afterClose = sortLobbyEntries([closedMtt, joinableCash, openMtt], { sort: "activity", nowMs });
+        expect(afterClose.map(item => (item.kind === "mtt" ? item.card.tournamentId : item.game.gameId))).toEqual(["0xopen", "cash-open", "0xlate"]);
     });
 
     it("keeps buy-in as the primary key when sorting by buy-in, then available-first", () => {

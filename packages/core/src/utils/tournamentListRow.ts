@@ -1,6 +1,6 @@
 import { formatMicroAsUsdc } from "../constants/currency";
 import { hasValue } from "@block52/ui-sdk/helpers";
-import { formatCountdown } from "./scheduledSng";
+import { formatCountdown, formatLateRegistration, formatStartsAt } from "./scheduledSng";
 import { tableUrl, tournamentUrl } from "./tableUrl";
 import { lobbyRunnersLabel, phaseLabel, type TournamentLobbyCard } from "./tournamentLobby";
 
@@ -16,13 +16,23 @@ export interface TournamentListRow {
     action: { label: string; url: string };
 }
 
+/** A started tournament the viewer can still enter (late registration open, not already in it). */
+export const isLateRegistrationEntry = (card: Pick<TournamentLobbyCard, "phase" | "lateEntryOpen" | "isRegistered">): boolean =>
+    card.phase === "running" && card.lateEntryOpen === true && card.isRegistered !== true;
+
 /**
  * The lobby status line: the same words sit-and-go rows use, plus the countdown
- * and "needs N more" note while registration is still open. Finished does not
- * name the winner (that stays on the event page).
+ * and "needs N more" note while registration is still open, and the late
+ * registration window ("Late reg: 2 levels" before the start, "Late reg open
+ * until 15:30" after it). Finished does not name the winner (that stays on the
+ * event page).
  */
 export function lobbyTournamentStatus(card: TournamentLobbyCard, nowMs: number = Date.now()): string {
     if (card.phase === "cancelled") return "Cancelled: not enough players";
+    if (card.phase === "running" && card.lateEntryOpen) {
+        const until = hasValue(card.lateRegistrationClosesAtMs) ? ` until ${formatStartsAt(card.lateRegistrationClosesAtMs, nowMs)}` : "";
+        return `${phaseLabel(card.phase)} \u00b7 Late reg open${until}`;
+    }
     const parts = [phaseLabel(card.phase)];
     if (card.phase === "starting") {
         parts.push("any moment");
@@ -32,6 +42,10 @@ export function lobbyTournamentStatus(card: TournamentLobbyCard, nowMs: number =
     if (card.atRiskOfCancelling && (card.phase === "open" || card.phase === "full" || card.phase === "starting")) {
         const missing = card.minEntrants - card.registered;
         parts.push(`${missing} more needed or it cancels`);
+    }
+    if (card.phase === "open" || card.phase === "full" || card.phase === "starting") {
+        const lateReg = formatLateRegistration(card.lateRegistrationLevels);
+        if (lateReg !== "") parts.push(lateReg);
     }
     return parts.join(" \u00b7 ");
 }
@@ -50,7 +64,9 @@ export const tournamentListRow = (card: TournamentLobbyCard, nowMs: number = Dat
         status: lobbyTournamentStatus(card, nowMs),
         action: registering
             ? { label: "Register", url: tournamentUrl(card.tournamentId) }
-            : { label: card.phase === "cancelled" ? "Cancelled" : card.phase === "full" && !card.isRegistered ? "Full" : "View", url: tournamentUrl(card.tournamentId) }
+            : isLateRegistrationEntry(card)
+              ? { label: "Late register", url: tournamentUrl(card.tournamentId) }
+              : { label: card.phase === "cancelled" ? "Cancelled" : card.phase === "full" && !card.isRegistered ? "Full" : "View", url: tournamentUrl(card.tournamentId) }
     };
 };
 

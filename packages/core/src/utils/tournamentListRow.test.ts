@@ -38,6 +38,28 @@ describe("tournamentListRow", () => {
     });
 });
 
+describe("late registration in the lobby row", () => {
+    it("shows the late-reg levels before the start", () => {
+        expect(lobbyTournamentStatus(card({ phase: "open", startsAtMs: 60_000, lateRegistrationLevels: 2 }), 0)).toBe("Registering \u00b7 starts in 1:00 \u00b7 Late reg: 2 levels");
+        expect(lobbyTournamentStatus(card({ phase: "open", lateRegistrationLevels: 1 }))).toBe("Registering \u00b7 Late reg: 1 level");
+        expect(lobbyTournamentStatus(card({ phase: "open", lateRegistrationLevels: 0 }))).toBe("Registering");
+    });
+
+    it("offers Late register on a started tournament while the window is open", () => {
+        const late = card({ phase: "running", lateEntryOpen: true, lateRegistrationLevels: 2 });
+        expect(tournamentListRow(late).action).toEqual({ label: "Late register", url: "/tournament/0xface4d5c" });
+        expect(lobbyTournamentAction(late).label).toBe("Late register");
+        expect(lobbyTournamentStatus(late)).toBe("Started \u00b7 Late reg open");
+        expect(lobbyTournamentStatus(card({ phase: "running", lateEntryOpen: true, lateRegistrationClosesAtMs: 1_000 }), 0)).toMatch(/^Started \u00b7 Late reg open until /);
+    });
+
+    it("goes back to View once late registration closes or the viewer is already in", () => {
+        expect(tournamentListRow(card({ phase: "running", lateEntryOpen: false, lateRegistrationLevels: 2 })).action.label).toBe("View");
+        expect(lobbyTournamentStatus(card({ phase: "running", lateEntryOpen: false, lateRegistrationLevels: 2 }))).toBe("Started");
+        expect(tournamentListRow(card({ phase: "running", lateEntryOpen: true, isRegistered: true })).action.label).toBe("View");
+    });
+});
+
 describe("lobbyTournamentStatus", () => {
     it("uses the same words as sit-and-go rows, including Finished without a winner", () => {
         expect(lobbyTournamentStatus(card({ phase: "open" }))).toBe("Registering");
