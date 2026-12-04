@@ -97,7 +97,8 @@ describe("SngPayoutPanel", () => {
                         { place: 3, amount: "2240000" }
                     ],
                     results: [],
-                    seq: 82
+                    seq: 82,
+                    intents: []
                 }}
             />
         );
@@ -140,7 +141,8 @@ describe("SngPayoutPanel", () => {
                         { place: 3, percent: 20 }
                     ] as never,
                     results: [],
-                    seq: 1
+                    seq: 1,
+                    intents: []
                 }}
             />
         );
