@@ -21,7 +21,7 @@ export const LobbyTournamentRows: React.FC<{ cards: TournamentLobbyCard[] }> = (
                 const row = tournamentListRow(card, nowMs);
                 const action = lobbyTournamentAction(card, nowMs);
                 const displayName = displayTableName(card.name, card.tournamentId);
-                const joinable = action.label === "Register" || action.label === "Take my seat";
+                const joinable = action.label === "Register" || action.label === "Late register" || action.label === "Take my seat";
                 const registered = card.isRegistered && !hasValue(action.seatedAt);
                 return (
                     <tr key={card.tournamentId} data-testid="lobby-tournament-row" className={hasValue(action.seatedAt) ? styles.seatedRow : undefined}>

@@ -31,7 +31,7 @@ export function filterLobbyTournamentCards(
     const viewer = options.viewer?.toLowerCase();
     const treasury = options.treasuryAddress?.toLowerCase();
     return cards.filter(card => {
-        if (options.openOnly && card.phase !== "open") return false;
+        if (options.openOnly && isMttCardUnavailable(card)) return false;
         if (options.ownedOnly) {
             const mine = hasContent(viewer) && (card.creator.toLowerCase() === viewer || card.isRegistered);
             if (!mine) return false;
@@ -45,9 +45,19 @@ export function filterLobbyTournamentCards(
     });
 }
 
-/** A tournament that is not taking registrations (full, starting, in play, finished, or cancelled). */
+/**
+ * A tournament that is not taking registrations (full, starting, in play,
+ * finished, or cancelled). A started tournament still in its late-registration
+ * window stays available, like a started sit-and-go with late reg open.
+ */
 export function isMttCardUnavailable(card: TournamentLobbyCard): boolean {
+    if (card.phase === "running" && card.lateEntryOpen === true) return false;
     return card.phase !== "open";
+}
+
+/** Open registration, or started and still in late registration: listed with the open scheduled events. */
+function isMttTakingEntries(card: TournamentLobbyCard): boolean {
+    return card.phase === "open" || (card.phase === "running" && card.lateEntryOpen === true);
 }
 
 function buyInMicro(entry: LobbyEntry): bigint {
@@ -71,9 +81,10 @@ function idKey(entry: LobbyEntry): string {
 /**
  * The same Available-first order as {@link filterLobbyGames}, applied to a mixed
  * list of multi-table tournaments and cash / sit-and-go tables: joinable rows
- * (open MTT registration and joinable tables) above Started / Finished /
+ * (open MTT registration, MTTs in late registration, and joinable tables) above Started / Finished /
  * Cancelled / full; among joinable, open scheduled / open MTT registration
- * floats to the top, soonest start first.
+ * (including an MTT still in late registration) floats to the top, soonest
+ * start first.
  */
 export function sortLobbyEntries(
     entries: LobbyEntry[],
@@ -90,8 +101,8 @@ export function sortLobbyEntries(
         const aUnavailable = a.kind === "mtt" ? isMttCardUnavailable(a.card) : isLobbyGameUnavailable(a.game, progress?.[a.game.gameId], nowMs);
         const bUnavailable = b.kind === "mtt" ? isMttCardUnavailable(b.card) : isLobbyGameUnavailable(b.game, progress?.[b.game.gameId], nowMs);
         if (aUnavailable !== bUnavailable) return Number(aUnavailable) - Number(bUnavailable);
-        const aOpenScheduled = a.kind === "mtt" ? a.card.phase === "open" : isOpenScheduledRegistration(a.game, progress?.[a.game.gameId], nowMs);
-        const bOpenScheduled = b.kind === "mtt" ? b.card.phase === "open" : isOpenScheduledRegistration(b.game, progress?.[b.game.gameId], nowMs);
+        const aOpenScheduled = a.kind === "mtt" ? isMttTakingEntries(a.card) : isOpenScheduledRegistration(a.game, progress?.[a.game.gameId], nowMs);
+        const bOpenScheduled = b.kind === "mtt" ? isMttTakingEntries(b.card) : isOpenScheduledRegistration(b.game, progress?.[b.game.gameId], nowMs);
         if (aOpenScheduled !== bOpenScheduled) return Number(bOpenScheduled) - Number(aOpenScheduled);
         if (aOpenScheduled && bOpenScheduled) {
             const aStart = startMs(a);

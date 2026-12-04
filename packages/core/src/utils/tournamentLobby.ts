@@ -25,7 +25,7 @@ import {
 import { hasValue, isNullish, isNumber, isRecord, isString } from "@block52/ui-sdk/helpers";
 import { describeAnteSchedule } from "./anteRule";
 import { gameIdFromTableId } from "./tournamentFollow";
-import { formatRunningLateRegistration, formatTournamentLateRegistration, lateRegistrationWindow } from "./tournamentLateRegistration";
+import { formatRunningLateRegistration, formatTournamentLateRegistration, lateRegistrationWindow, type LateRegistrationWindow } from "./tournamentLateRegistration";
 
 export interface TournamentEntrantView {
     address: string;
@@ -381,6 +381,10 @@ export interface TournamentLobbyCard {
     lateRegistrationLabel: string;
     /** A new entrant can register while the running tournament is in its late window. */
     lateEntryOpen: boolean;
+    /** Configured late-registration levels (0 or absent = off). */
+    lateRegistrationLevels?: number;
+    /** When the running tournament's late window closes (epoch ms), if known. */
+    lateRegistrationClosesAtMs?: number;
     /** This viewer has joined late and is waiting for a table assignment. */
     waitingForSeat: boolean;
     /** "Antes from level N" or "No antes", from the structure (ui#891). */
@@ -452,7 +456,7 @@ export function buildTournamentCard(record: TournamentRecord, viewer: string | u
     const mine = isNullish(viewer) ? undefined : state.entrants.find(e => e.address === viewer);
     const isRegistered = !isNullish(mine) && mine.status !== "unregistered";
     const registering = phase === "open" || phase === "full";
-    const lateWindow = phase === "running" ? lateRegistrationWindow(state, nowMs) : { open: false };
+    const lateWindow: LateRegistrationWindow = phase === "running" ? lateRegistrationWindow(state, nowMs) : { open: false };
     const lateEntryOpen = phase === "running" && lateWindow.open;
     const isProjected = state.status === "registering" && phase !== "finished";
     const runnersLeft = state.entrants.filter(e => e.status === "playing").length;
@@ -505,13 +509,15 @@ export function buildTournamentCard(record: TournamentRecord, viewer: string | u
                 ? formatRunningLateRegistration(state.options.lateRegistrationLevels, lateWindow)
                 : formatTournamentLateRegistration(state.options.lateRegistrationLevels, false),
         lateEntryOpen,
+        ...(isNullish(state.options.lateRegistrationLevels) ? {} : { lateRegistrationLevels: state.options.lateRegistrationLevels }),
+        ...(lateEntryOpen && !isNullish(lateWindow.closesAtMs) ? { lateRegistrationClosesAtMs: lateWindow.closesAtMs } : {}),
         waitingForSeat: phase === "running" && isRegistered && isNullish(myTable),
         anteLabel: describeAnteSchedule(state.options.blindStructure),
         ...(isNullish(endedAtMs) ? {} : { endedAtMs })
     };
 }
 
-/** Cards ordered for the lobby: open registration first (soonest start), then running, then finished/cancelled (in the order given, newest first). */
+/** Cards ordered for the lobby: open registration (and running events still in late registration) first (soonest start), then running, then finished/cancelled (in the order given, newest first). */
 export function sortTournamentCards(cards: TournamentLobbyCard[]): TournamentLobbyCard[] {
     const rank = (c: TournamentLobbyCard): number => {
         // A tournament the viewer is playing in comes first.
@@ -522,7 +528,8 @@ export function sortTournamentCards(cards: TournamentLobbyCard[]): TournamentLob
             case "starting":
                 return 0;
             case "running":
-                return 1;
+                // Still taking late entrants: listed with the open events.
+                return c.lateEntryOpen ? 0 : 1;
             default:
                 return 2;
         }
