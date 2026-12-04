@@ -79,6 +79,7 @@ const registeringTournament = (over: Partial<TournamentStateDTO> = {}, optionOve
     payouts: [],
     results: [],
     seq: 0,
+    intents: [],
     ...over
 });
 
