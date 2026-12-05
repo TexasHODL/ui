@@ -50,7 +50,19 @@ describe("late registration in the lobby row", () => {
         expect(tournamentListRow(late).action).toEqual({ label: "Late register", url: "/tournament/0xface4d5c" });
         expect(lobbyTournamentAction(late).label).toBe("Late register");
         expect(lobbyTournamentStatus(late)).toBe("Started \u00b7 Late reg open");
-        expect(lobbyTournamentStatus(card({ phase: "running", lateEntryOpen: true, lateRegistrationClosesAtMs: 1_000 }), 0)).toMatch(/^Started \u00b7 Late reg open until /);
+        expect(lobbyTournamentStatus(card({ phase: "running", lateEntryOpen: true, lateRegistrationClosesAtMs: 754_000 }), 0)).toBe("Started \u00b7 Late reg closes in 12:34");
+        expect(lobbyTournamentStatus(card({ phase: "running", lateEntryOpen: true, lateRegistrationClosesAtMs: 754_000 }), 1_000)).toBe("Started \u00b7 Late reg closes in 12:33");
+        expect(lobbyTournamentStatus(card({ phase: "running", lateEntryOpen: true, lateRegistrationClosesAtMs: 3_725_000 }), 0)).toBe("Started \u00b7 Late reg closes in 1:02:05");
+        expect(lobbyTournamentStatus(card({ phase: "running", lateEntryOpen: true, lateRegistrationClosesAtMs: 5_000 }), 0)).toBe("Started \u00b7 Late reg closes in 0:05");
+    });
+
+    it("falls back to plain Started and View once the late reg countdown reaches zero", () => {
+        const late = card({ phase: "running", lateEntryOpen: true, lateRegistrationClosesAtMs: 5_000 });
+        expect(lobbyTournamentStatus(late, 4_000)).toBe("Started \u00b7 Late reg closes in 0:01");
+        expect(tournamentListRow(late, 4_000).action.label).toBe("Late register");
+        expect(lobbyTournamentStatus(late, 5_000)).toBe("Started");
+        expect(tournamentListRow(late, 5_000).action.label).toBe("View");
+        expect(lobbyTournamentAction(late, 5_000).label).toBe("View");
     });
 
     it("goes back to View once late registration closes or the viewer is already in", () => {
