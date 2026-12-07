@@ -72,3 +72,37 @@ test("a host form can own seats-per-table in the Max Players slot", () => {
     const params = submit(ref);
     expect(params?.seatsPerTable).toBe(6);
 });
+
+test("rebuys are off by default and send nothing; turning them on shows the cap and window and sends both", () => {
+    const ref = createRef<TournamentCreateFieldsHandle>();
+    render(<TournamentCreateFields ref={ref} controlClassName={control} labelClassName={label} layout="stack" />);
+    const allow = screen.getByTestId("tournament-allow-rebuys") as HTMLInputElement;
+    expect(allow.checked).toBe(false);
+    expect(screen.queryByTestId("tournament-max-rebuys")).not.toBeInTheDocument();
+    const off = submit(ref);
+    expect(off).toBeDefined();
+    expect(off).not.toHaveProperty("reentries");
+    expect(off).not.toHaveProperty("rebuyUntilLevel");
+
+    fireEvent.click(allow);
+    fireEvent.change(screen.getByTestId("tournament-max-rebuys"), { target: { value: "2" } });
+    fireEvent.change(screen.getByTestId("tournament-rebuy-until"), { target: { value: "3" } });
+    const on = submit(ref);
+    expect(on?.reentries).toBe(2);
+    expect(on?.rebuyUntilLevel).toBe(3);
+
+    // A window of 0 follows late registration: the cap is sent, the window is left out.
+    fireEvent.change(screen.getByTestId("tournament-rebuy-until"), { target: { value: "0" } });
+    const follow = submit(ref);
+    expect(follow?.reentries).toBe(2);
+    expect(follow).not.toHaveProperty("rebuyUntilLevel");
+});
+
+test("a rebuy cap of 0 is refused on the field and does not submit", () => {
+    const ref = createRef<TournamentCreateFieldsHandle>();
+    render(<TournamentCreateFields ref={ref} controlClassName={control} labelClassName={label} layout="stack" />);
+    fireEvent.click(screen.getByTestId("tournament-allow-rebuys"));
+    fireEvent.change(screen.getByTestId("tournament-max-rebuys"), { target: { value: "0" } });
+    expect(submit(ref)).toBeUndefined();
+    expect(screen.getByTestId("maxRebuys-error")).toHaveTextContent("at least 1");
+});
