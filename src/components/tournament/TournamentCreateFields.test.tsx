@@ -85,17 +85,26 @@ test("rebuys are off by default and send nothing; turning them on shows the cap 
     expect(off).not.toHaveProperty("rebuyUntilLevel");
 
     fireEvent.click(allow);
+    const until = screen.getByTestId("tournament-rebuy-until") as HTMLSelectElement;
+    expect(until).toHaveValue("0");
+    expect(Array.from(until.options).map(option => [option.value, option.textContent])).toEqual([
+        ["0", "Same as late registration"],
+        ["1", "Until the end of level 1"],
+        ["2", "Until the end of level 2"],
+        ["3", "Until the end of level 3"],
+        ["4", "Until the end of level 4"],
+        ["6", "Until the end of level 6"]
+    ]);
+    // Default window of 0 follows late registration: the cap is sent, the window is left out.
     fireEvent.change(screen.getByTestId("tournament-max-rebuys"), { target: { value: "2" } });
-    fireEvent.change(screen.getByTestId("tournament-rebuy-until"), { target: { value: "3" } });
-    const on = submit(ref);
-    expect(on?.reentries).toBe(2);
-    expect(on?.rebuyUntilLevel).toBe(3);
-
-    // A window of 0 follows late registration: the cap is sent, the window is left out.
-    fireEvent.change(screen.getByTestId("tournament-rebuy-until"), { target: { value: "0" } });
     const follow = submit(ref);
     expect(follow?.reentries).toBe(2);
     expect(follow).not.toHaveProperty("rebuyUntilLevel");
+
+    fireEvent.change(until, { target: { value: "3" } });
+    const on = submit(ref);
+    expect(on?.reentries).toBe(2);
+    expect(on?.rebuyUntilLevel).toBe(3);
 });
 
 test("a rebuy cap of 0 is refused on the field and does not submit", () => {

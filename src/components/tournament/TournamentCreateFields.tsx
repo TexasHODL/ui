@@ -30,6 +30,10 @@ const STACK_PRESETS = [
     { value: 3000, label: "Deep Stack (3000)" }
 ] as const;
 
+/** The create form's label for a rebuy-until-level choice. 0 follows late registration. */
+const rebuyUntilOptionLabel = (level: number): string =>
+    level === 0 ? "Same as late registration" : `Until the end of level ${level}`;
+
 /** Sit & Go duration presets, plus the longer 20 and 30 minute multi-table options. */
 const DURATION_PRESETS = [
     { value: 3, label: "Hyper (3 min)" },
@@ -255,16 +259,20 @@ export const TournamentCreateFields = forwardRef<TournamentCreateFieldsHandle, T
                                 label="Rebuys until (blind level)"
                                 error={err("rebuyUntilLevel")}
                                 testId="rebuyUntilLevel"
-                                hint="The last blind level a rebuy is allowed at. 0 to follow the late-registration window."
                             >
-                                <input
+                                <select
                                     data-testid="tournament-rebuy-until"
+                                    aria-label="Rebuys until (blind level)"
                                     className={controlClassName}
-                                    inputMode="numeric"
-                                    aria-label="Rebuys until blind level"
                                     value={values.rebuyUntilLevel}
                                     onChange={set("rebuyUntilLevel")}
-                                />
+                                >
+                                    {LATE_REGISTRATION_LEVEL_OPTIONS.map(n => (
+                                        <option key={n} value={n}>
+                                            {rebuyUntilOptionLabel(n)}
+                                        </option>
+                                    ))}
+                                </select>
                             </Field>
                         </>
                     )}
