@@ -14,7 +14,6 @@ import Dashboard from "./pages/Dashboard";
 // avoids a Suspense flash on the most common entry point.
 const Table = lazyRoute(() => import("./components/playPage/Table"));
 const CosmosWalletPage = lazyRoute(() => import("./components/CosmosWalletPage"));
-const TournamentLobbyPage = lazyRoute(() => import("./pages/TournamentLobbyPage"));
 const TournamentPage = lazyRoute(() => import("./pages/TournamentPage"));
 const TableRoute = lazyRoute(() => import("./pages/TableRoute"));
 const TournamentTableRoute = lazyRoute(() => import("./pages/TournamentTableRoute"));
@@ -193,7 +192,6 @@ function AppContent() {
                 <Route path="/players" element={<PlayersPage />} />
                 <Route path="/players/:address" element={<PlayerProfilePage />} />
                 <Route path="/awards" element={<ProfileSectionRedirect tab="awards"><PlayerAwardsPage /></ProfileSectionRedirect>} />
-                <Route path="/tournaments" element={<TournamentLobbyPage />} />
                 <Route path="/nodes" element={<NodesPage />} />
                 <Route path="/node/:name" element={<NodeStatusPage />} />
                 <Route path="/tech-notes" element={<TechNotesPage />} />

@@ -64,6 +64,8 @@ import { useLastHandResultCapture } from "../../hooks/game/useLastHandResultCapt
 // 4. Player Actions
 import { leaveTable } from "../../hooks/playerActions/leaveTable";
 import { claimWinnings } from "../../hooks/playerActions/claimWinnings";
+import { getTournamentTxClient } from "../../utils/tournamentTx";
+import { rebuysAllowedFrom } from "../../utils/rebuyUtils";
 
 // 5. Winner Info
 import { useWinnerInfo } from "../../hooks/game/useWinnerInfo"; // Provides winner information for animations
@@ -1271,6 +1273,19 @@ const Table = React.memo(() => {
         fetchAccountBalance();
     }, [id, currentNetwork, fetchAccountBalance]);
 
+    // Rebuy a busted player back in (poker-vm#2809): register this tournament
+    // again, the same chain action a late entrant uses. The engine admits the
+    // busted re-entrant while the rebuy window is open; a closed window throws
+    // the chain's own message, which the result modal shows. Undefined when the
+    // table isn't a tournament (no id to register against).
+    const tournamentIdForRebuy = tournamentIdOf(gameState);
+    const handleRebuy = useCallback(async (): Promise<boolean> => {
+        if (isNullish(tournamentIdForRebuy)) throw new Error("Cannot rebuy: not a tournament table");
+        await getTournamentTxClient(currentNetwork).registerTournament(tournamentIdForRebuy);
+        fetchAccountBalance();
+        return true;
+    }, [tournamentIdForRebuy, currentNetwork, fetchAccountBalance]);
+
     // Show error page if connection/general error occurred
     // Do NOT show the error page when the user has no wallet — the overlay handles that case.
     if (error && id && hasWallet) {
@@ -1683,6 +1698,8 @@ const Table = React.memo(() => {
                         handleLeaveModalClose={handleLeaveModalClose}
                         handleLeaveTableConfirm={handleLeaveTableConfirm}
                         handleClaimWinnings={handleClaimWinnings}
+                        handleRebuy={hasValue(tournamentIdForRebuy) ? handleRebuy : undefined}
+                        rebuysAllowed={rebuysAllowedFrom(tournamentRecord?.options)}
                         currentPlayerStack={currentPlayerData?.stack || "0"}
                         isInActiveHand={shouldWarnOnLeave(isGameInProgress, currentPlayerData?.status)}
                         rebalanceNotice={tableRebalanceNotice}

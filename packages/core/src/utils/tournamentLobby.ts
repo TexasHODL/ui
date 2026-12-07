@@ -1,7 +1,7 @@
 /**
  * Multi-table tournament lobby (ui#980 slices 2-3, poker-vm#2613).
  *
- * Pure, unit-tested logic behind the /tournaments page: reading the chain's
+ * Pure, unit-tested logic behind the lobby's Tournaments tab: reading the chain's
  * tournament state, finding which tournaments exist, and turning one into the
  * numbers and flags a lobby card shows.
  *

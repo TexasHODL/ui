@@ -123,7 +123,7 @@ export default function TournamentPage() {
                 <AnimatedBackground />
                 <div className="site-page-content">
                     <Navigate to={tableUrl(card.myTable.gameId)} replace />
-                    <PageHeading title={displayName} eyebrow={MULTI_TABLE_TOURNAMENT_LABEL} backTo="/tournaments" backLabel="Tournaments" />
+                    <PageHeading title={displayName} eyebrow={MULTI_TABLE_TOURNAMENT_LABEL} backTo="/" backLabel="Lobby" />
                     <p className="text-sm text-purple-300 font-bold" data-testid="tournament-redirecting">
                         You&apos;re at table {card.myTable.number}. Taking you there…
                     </p>
@@ -143,8 +143,8 @@ export default function TournamentPage() {
                     title={displayName}
                     eyebrow={MULTI_TABLE_TOURNAMENT_LABEL}
                     description={headingDescription}
-                    backTo="/tournaments"
-                    backLabel="Tournaments"
+                    backTo="/"
+                    backLabel="Lobby"
                     action={headingAction}
                 />
 

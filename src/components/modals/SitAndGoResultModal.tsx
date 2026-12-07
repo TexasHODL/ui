@@ -6,9 +6,10 @@ import { formatFlooredPrizeDollars, parsePrizeMicro, prizeMicroIsPositive } from
 import { PrizeAmount } from "../playPage/PrizeAmount";
 import type { ResultDTO } from "@block52/poker-vm-sdk";
 import { useGameStateContext } from "../../context/GameStateContext";
-import { hasValue } from "@block52/ui-sdk/helpers";
+import { hasValue, isNullish } from "@block52/ui-sdk/helpers";
 import { finisherResult } from "@block52/poker-ui-core/utils/tournamentResult";
 import { tournamentIdOf } from "@block52/poker-ui-core/utils/tournamentBlinds";
+import { rebuyOffered } from "../../utils/rebuyUtils";
 import { getFinishingHand, subscribeFinishingHand } from "../../utils/finishingHand";
 import { FinishingHandRecap } from "./FinishingHandRecap";
 import { useSitAndGoPlayerResults, type PlayerResultData } from "../../hooks/game/useSitAndGoPlayerResults";
@@ -30,18 +31,27 @@ interface SitAndGoResultModalProps {
     tournamentResults?: ResultDTO[];
     /** How many players that tournament started with, for "2nd out of 27". */
     tournamentSize?: number;
+    /**
+     * Buys the busted player back in (poker-vm#2809): fires the chain register
+     * for this tournament, the same action a late entrant uses. Resolves true
+     * when the chain accepts. Omitted when the table isn't a rebuy tournament.
+     */
+    onRebuy?: () => Promise<boolean>;
+    /** Whether the tournament allows rebuys, when known from its options (reentries > 0). Undefined = the chain decides. */
+    rebuysAllowed?: boolean;
 }
 
 /** Opens the finishing hand immediately. Collection and navigation are separate:
  * only Collect sends a transaction; spectating simply dismisses the dialog.
  * Mount with a table-specific key so pending/collected state never crosses tables.
  */
-export const SitAndGoResultModal: React.FC<SitAndGoResultModalProps> = ({ tableId, onClaim, held, tournamentResults, tournamentSize }) => {
+export const SitAndGoResultModal: React.FC<SitAndGoResultModalProps> = ({ tableId, onClaim, held, tournamentResults, tournamentSize, onRebuy, rebuysAllowed }) => {
     const navigate = useNavigate();
     const collecting = useRef(false);
     const { isSitAndGo, getPlayerResult } = useSitAndGoPlayerResults();
     const { gameState } = useGameStateContext();
-    const directed = hasValue(tournamentIdOf(gameState));
+    const tournamentId = tournamentIdOf(gameState);
+    const directed = hasValue(tournamentId);
     const userAddress = useMemo(
         () => localStorage.getItem(STORAGE_KEYS.cosmosAddress)?.toLowerCase() ?? null,
         [],
@@ -64,12 +74,16 @@ export const SitAndGoResultModal: React.FC<SitAndGoResultModalProps> = ({ tableI
     const [dismissed, setDismissed] = useState(() =>
         !!tableId && !!userAddress && localStorage.getItem(dismissKey(tableId, userAddress)) === "true");
     const [prizeClaim, setPrizeClaim] = useState<{ kind: "idle" | "claiming" | "done" | "error"; message?: string }>({ kind: "idle" });
+    // Rebuy progress: "error" carries the chain's own refusal (e.g. the rebuy window has closed).
+    const [rebuyState, setRebuyState] = useState<{ kind: "idle" | "busy" | "error"; message?: string }>({ kind: "idle" });
+    const rebuying = useRef(false);
     const payoutStatus = useSngPayoutStatus(tableId, userAddress, !directed && isSitAndGo && !!playerResult && prizeMicroIsPositive(playerResult.payout) && !dismissed);
 
     if ((!directed && !isSitAndGo) || !playerResult || dismissed || held || !tableId || !userAddress) return null;
 
     const { place, payout, isWinner } = playerResult;
     const isPaid = prizeMicroIsPositive(payout);
+    const showRebuy = hasValue(onRebuy) && rebuyOffered({ tournamentId, payout, rebuysAllowed });
     const prizeMicro = parsePrizeMicro(payout);
     const flooredPrize = hasValue(prizeMicro) ? formatFlooredPrizeDollars(prizeMicro) : null;
     const isBusy = prizeClaim.kind === "claiming";
@@ -80,6 +94,21 @@ export const SitAndGoResultModal: React.FC<SitAndGoResultModalProps> = ({ tableI
     const handleDismiss = () => {
         localStorage.setItem(dismissKey(tableId, userAddress), "true");
         setDismissed(true);
+    };
+    const handleRebuyClick = async () => {
+        if (isNullish(onRebuy) || rebuying.current || rebuyState.kind === "busy") return;
+        rebuying.current = true;
+        setRebuyState({ kind: "busy" });
+        try {
+            // On success the player is seated again; dismiss so the result modal
+            // clears and the table shows them back in. On refusal, show why.
+            if (await onRebuy()) handleDismiss();
+            else setRebuyState({ kind: "error", message: "Rebuy was not accepted. The rebuy window may have closed." });
+        } catch (e) {
+            setRebuyState({ kind: "error", message: e instanceof Error ? e.message : "Rebuy failed. Please try again." });
+        } finally {
+            rebuying.current = false;
+        }
     };
     const handleReturnToLobby = () => {
         handleDismiss();
@@ -133,8 +162,17 @@ export const SitAndGoResultModal: React.FC<SitAndGoResultModalProps> = ({ tableI
                 )}
                 <div className="text-center mt-4"><span className="text-xs text-gray-400">Powered by Block52</span></div>
                 {/* Sticky footer: next steps stay visible even when the finishing-hand recap scrolls. */}
-                {((isPaid && !collected && payoutStatus.status === "unclaimed") || canNavigate) && (
+                {showRebuy && rebuyState.kind === "error" && (
+                    <p role="alert" className="text-xs text-red-400 text-center mb-3" data-testid="sng-result-rebuy-error">{rebuyState.message}</p>
+                )}
+                {((isPaid && !collected && payoutStatus.status === "unclaimed") || canNavigate || showRebuy) && (
                 <div className="sng-result-actions" data-testid="sng-result-actions">
+                    {showRebuy && (
+                        <button onClick={handleRebuyClick} disabled={rebuyState.kind === "busy"} aria-busy={rebuyState.kind === "busy"} data-testid="sng-result-rebuy-btn"
+                            className="hodl-primary w-full py-3 px-4 rounded-lg text-sm font-semibold disabled:cursor-not-allowed">
+                            {rebuyState.kind === "busy" ? "Rebuying…" : "Rebuy"}
+                        </button>
+                    )}
                     {isPaid && !directed && !collected && payoutStatus.status === "unclaimed" && (
                         <button onClick={handleCollect} disabled={isBusy} data-testid="sng-result-claim-winnings-btn"
                             className="hodl-primary w-full py-3 px-4 rounded-lg text-sm font-semibold disabled:cursor-not-allowed"
