@@ -29,6 +29,17 @@ export interface BlindStructureForm {
     customAntes: boolean;
     /** What the form submits and previews. */
     plan: BlindPlan;
+    /** The choice, custom text and ante controls, as a Table Favourite saves them (ui#279). */
+    saved: BlindStructureFormState;
+    /** Put back a saved choice, custom text and ante controls. */
+    restore: (state: BlindStructureFormState) => void;
+}
+
+/** The form's own state: what a Table Favourite saves and restores (ui#279). */
+export interface BlindStructureFormState {
+    choice: BlindStructureChoice;
+    customText: string;
+    ante: AnteFormState;
 }
 
 /**
@@ -37,10 +48,10 @@ export interface BlindStructureForm {
  * into the plan to submit and preview. Shared by the lobby's create modal and
  * /admin/tables. The logic is in utils/blindStructureChoice and utils/anteRule.
  */
-export const useBlindStructureForm = (doubling: DoublingBlinds): BlindStructureForm => {
-    const [choice, setChoiceState] = useState<BlindStructureChoice>(DEFAULT_BLIND_STRUCTURE_CHOICE);
-    const [customText, setCustomTextState] = useState(DEFAULT_CUSTOM_BLIND_STRUCTURE_TEXT);
-    const [anteControls, setAnteControls] = useState<AnteFormState>(DEFAULT_ANTE_FORM);
+export const useBlindStructureForm = (doubling: DoublingBlinds, initial?: BlindStructureFormState): BlindStructureForm => {
+    const [choice, setChoiceState] = useState<BlindStructureChoice>(initial?.choice ?? DEFAULT_BLIND_STRUCTURE_CHOICE);
+    const [customText, setCustomTextState] = useState(initial?.customText ?? DEFAULT_CUSTOM_BLIND_STRUCTURE_TEXT);
+    const [anteControls, setAnteControls] = useState<AnteFormState>(initial?.ante ?? DEFAULT_ANTE_FORM);
 
     const { smallBlind, bigBlind, durationMinutes } = doubling;
     const plan = useMemo(
@@ -83,6 +94,13 @@ export const useBlindStructureForm = (doubling: DoublingBlinds): BlindStructureF
         [anteControls]
     );
 
+    const restore = useCallback((state: BlindStructureFormState) => {
+        setChoiceState(state.choice);
+        setCustomTextState(state.customText);
+        setAnteControls(state.ante);
+    }, []);
+    const saved = useMemo(() => ({ choice, customText, ante: anteControls }), [choice, customText, anteControls]);
+
     return {
         choice,
         setChoice,
@@ -92,6 +110,8 @@ export const useBlindStructureForm = (doubling: DoublingBlinds): BlindStructureF
         setAnteForm,
         anteControlsDisabled: choice === "custom" && !customAnte,
         customAntes: customAnte?.custom ?? false,
-        plan
+        plan,
+        saved,
+        restore
     };
 };

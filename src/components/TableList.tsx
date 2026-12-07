@@ -43,6 +43,10 @@ const formatBuyIn = (game: GameWithFormat) => {
 
 interface TableListProps {
     onCreateTable?: () => void;
+    /** More buttons beside Create table, such as Table Favourites (ui#279). */
+    createActions?: React.ReactNode;
+    /** A panel under the lobby header, such as the Table Favourites list (ui#279). */
+    belowOverview?: React.ReactNode;
     compact?: boolean;
     refreshKey?: number | string;
 }
@@ -64,7 +68,7 @@ const scheduledLabel = (game: GameWithFormat, mark: LobbyTournamentMark | undefi
         lateRegistrationEndsAt: lateRegEndsAtMs
     });
 
-const TableList: React.FC<TableListProps> = ({ onCreateTable, compact = false, refreshKey = 0 }) => {
+const TableList: React.FC<TableListProps> = ({ onCreateTable, createActions, belowOverview, compact = false, refreshKey = 0 }) => {
     const { games: rawGames, isLoading, error, refetch, lookupGame } = useFindGames();
     const { deleteGame, isDeleting } = useDeleteGame();
     const { forceCloseGame, isClosing } = useForceCloseGame();
@@ -161,12 +165,24 @@ const TableList: React.FC<TableListProps> = ({ onCreateTable, compact = false, r
                     </h1>}
                     {!compact && <p>Pick a table. Find your seat. Play your game.</p>}
                 </div>
-                {onCreateTable && (
-                    <button type="button" className={styles.createButton} onClick={onCreateTable}>
-                        <FaPlus aria-hidden="true" /> Create table
-                    </button>
+                {createActions ? (
+                    <div className={styles.overviewActions}>
+                        {createActions}
+                        {onCreateTable && (
+                            <button type="button" className={styles.createButton} onClick={onCreateTable}>
+                                <FaPlus aria-hidden="true" /> Create table
+                            </button>
+                        )}
+                    </div>
+                ) : (
+                    onCreateTable && (
+                        <button type="button" className={styles.createButton} onClick={onCreateTable}>
+                            <FaPlus aria-hidden="true" /> Create table
+                        </button>
+                    )
                 )}
             </div>
+            {belowOverview}
 
             <div className={styles.stats} aria-label="Table availability">
                 <span>

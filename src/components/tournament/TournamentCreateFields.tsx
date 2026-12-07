@@ -20,6 +20,7 @@ import { CREATION_FEE_BIG_BLINDS } from "../../utils/tableCreationFee";
 import { hasElements, hasValue, isBlank, isNullish } from "@block52/ui-sdk/helpers";
 import { formatMicroUsd } from "@block52/poker-ui-core/utils/moneyDisplay";
 import type { CreateTournamentParams } from "../../utils/tournamentTx";
+import type { MttFavouriteSetup } from "@block52/poker-ui-core/utils/tableFavourites";
 
 const PREVIEW_LEVELS = 8;
 
@@ -47,6 +48,8 @@ const DURATION_PRESETS = [
 export interface TournamentCreateFieldsHandle {
     /** Validates the fields. Returns the create params, or undefined after showing the errors. */
     submit: () => CreateTournamentParams | undefined;
+    /** The fields as they are now, for a Table Favourite (ui#279). Nothing is validated or sent. */
+    snapshot: () => MttFavouriteSetup;
 }
 
 interface TournamentCreateFieldsProps {
@@ -62,6 +65,8 @@ interface TournamentCreateFieldsProps {
     seatsPerTable?: string;
     onSeatsPerTableChange?: (value: string) => void;
     hideSeatsField?: boolean;
+    /** Open with a saved Table Favourite's fields (ui#279) instead of the defaults. */
+    initial?: MttFavouriteSetup;
 }
 
 const Field: React.FC<{ labelClassName: string; label: string; hint?: string; error?: string; children: React.ReactNode; testId: string; className?: string }> = ({
@@ -92,18 +97,19 @@ const Field: React.FC<{ labelClassName: string; label: string; hint?: string; er
  * utils/tournamentCreate; submitting goes through the tournament tx hook.
  */
 export const TournamentCreateFields = forwardRef<TournamentCreateFieldsHandle, TournamentCreateFieldsProps>(function TournamentCreateFields(
-    { controlClassName, labelClassName, layout, seatsPerTable, onSeatsPerTableChange, hideSeatsField = false },
+    { controlClassName, labelClassName, layout, seatsPerTable, onSeatsPerTableChange, hideSeatsField = false, initial },
     ref
 ) {
     const [values, setValues] = useState<TournamentFormValues>(() => ({
         ...DEFAULT_TOURNAMENT_FORM_VALUES,
         startTime: defaultStartTimeLocal(Date.now()),
+        ...initial?.values,
         ...(hasValue(seatsPerTable) ? { seatsPerTable } : {})
     }));
-    const [blindsIndex, setBlindsIndex] = useState(1);
-    const [levelMinutes, setLevelMinutes] = useState(DEFAULT_SNG_BLIND_LEVEL_MINUTES);
+    const [blindsIndex, setBlindsIndex] = useState(initial?.blindsIndex ?? 1);
+    const [levelMinutes, setLevelMinutes] = useState(initial?.levelMinutes ?? DEFAULT_SNG_BLIND_LEVEL_MINUTES);
     const [submitted, setSubmitted] = useState(false);
-    const blindForm = useBlindStructureForm({ ...SNG_BLINDS[blindsIndex], durationMinutes: levelMinutes });
+    const blindForm = useBlindStructureForm({ ...SNG_BLINDS[blindsIndex], durationMinutes: levelMinutes }, initial?.blinds);
     const choice = blindForm.choice;
     const plan = blindForm.plan;
 
@@ -129,8 +135,9 @@ export const TournamentCreateFields = forwardRef<TournamentCreateFieldsHandle, T
         submit: () => {
             setSubmitted(true);
             return result.params;
-        }
-    }), [result.params]);
+        },
+        snapshot: () => ({ gameType: "multi-table", values: formValues, blindsIndex, levelMinutes, blinds: blindForm.saved })
+    }), [result.params, formValues, blindsIndex, levelMinutes, blindForm.saved]);
 
     const set = (field: keyof TournamentFormValues) => (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
         const value = e.target.value;
