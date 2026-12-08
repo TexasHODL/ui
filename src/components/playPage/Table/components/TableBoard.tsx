@@ -18,6 +18,7 @@ import OppositePlayerCards from "../../Card/OppositePlayerCards";
 import { TotalPotDisplay } from "./TotalPotDisplay";
 import { MainPotDisplay } from "./MainPotDisplay";
 import type { TableAppearanceId } from "../../../../theme/tableAppearances";
+import { dealerDealStyle } from "../../../../utils/dealerDeal";
 
 const DEFAULT_LOGO = "/texas-hodl-logo-sharp.svg";
 const COMPACT_LOGO = "/texas-hodl-logo-compact.svg";
@@ -60,7 +61,11 @@ export const TableBoard: React.FC<TableBoardProps> = ({
     // per-slot flags gate each card's drop-in below: a freshly-dealt card drops
     // into place when its staggered flag turns on, one after another. Late mount /
     // replay reveals already-dealt slots immediately.
-    const { revealedSlots } = useCardAnimations();
+    // The board is dealt like a dealer, on every table appearance (utils/dealerDeal): the
+    // flop drops as a pile, fans out and turns over 3-2-1; the turn and river drop and turn.
+    // dealtSlots marks the cards a live deal put down; a card already on the board when the
+    // page opened or reconnected is shown in place, so the deal never replays on a refresh.
+    const { revealedSlots, dealtSlots } = useCardAnimations(undefined, { dealTogether: true });
     const { potAsChips, showMainPot: mainPotSetting } = useGameSettings();
     // Main Pot shows only if the player turned it on (Settings, default off).
     const showMainPot = mainPotSetting && potDisplayValues.showMainPot;
@@ -95,13 +100,25 @@ export const TableBoard: React.FC<TableBoardProps> = ({
             const shouldMute = isVisible && hasWinningCards && !winnerCards!.has(card);
 
             if (isVisible) {
-                // Card drops into place (animate-fall) when its slot flag flips.
-                // The stagger comes from the flag timing, so no per-index delay.
+                const cardClasses = `${isWinCard ? " animate-win-card" : ""}${shouldMute ? " community-card-muted" : ""}`;
+                if (dealtSlots?.[idx] === true) {
+                    // Dealt live: the card plays the dealer's deal (Table.css .board-deal) when its
+                    // slot flag flips. The deal is face down until its turn, then rolls over.
+                    const deal = dealerDealStyle(idx);
+                    const dealVars = {
+                        "--deal-slot": deal.pileSlots,
+                        "--deal-flip-at": `${deal.flipAtMs}ms`,
+                        "--deal-pile-turn": `${deal.pileTurnDeg}deg`
+                    } as React.CSSProperties;
+                    return (
+                        <div key={`${idx}-${card}`} data-deal-kind={deal.kind} style={dealVars} className={`card board-deal${cardClasses}`}>
+                            <OppositePlayerCards frontSrc={getCardImageUrl(card)} backSrc={getCardBackUrl(cardBackStyle)} flipped />
+                        </div>
+                    );
+                }
+                // Already on the board (page opened or reconnected mid-hand, or a hand replay): in place.
                 return (
-                    <div
-                        key={`${idx}-${card}`}
-                        className={`card animate-fall${isWinCard ? " animate-win-card" : ""}${shouldMute ? " community-card-muted" : ""}`}
-                    >
+                    <div key={`${idx}-${card}`} className={`card${cardClasses}`}>
                         <OppositePlayerCards frontSrc={getCardImageUrl(card)} backSrc={getCardBackUrl(cardBackStyle)} flipped />
                     </div>
                 );
@@ -116,7 +133,7 @@ export const TableBoard: React.FC<TableBoardProps> = ({
                 );
             }
         });
-    }, [communityCards, cardBackStyle, winnerCards, revealedSlots, getCardImageUrl]);
+    }, [communityCards, cardBackStyle, winnerCards, revealedSlots, dealtSlots, getCardImageUrl]);
 
     // Vertical (portrait) tables use the narrower stacked logo so it can fill more of the felt.
     // Vice Nights uses its own neon wordmark in both orientations; do not swap in the compact brand logo.

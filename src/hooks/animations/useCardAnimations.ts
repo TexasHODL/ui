@@ -14,6 +14,25 @@ const BOARD_SLOTS = 5;
 
 const allHidden = (): boolean[] => new Array<boolean>(BOARD_SLOTS).fill(false);
 
+export interface UseCardAnimationsOptions {
+    /**
+     * Put a street's cards down together instead of one after another. The board's
+     * dealer deal (utils/dealerDeal) runs its own drop, fan and flips, so it needs no
+     * per-card stagger.
+     */
+    dealTogether?: boolean;
+}
+
+export interface BoardCardAnimations extends CardAnimationsReturn {
+    /**
+     * Per board slot: `true` when the card was put down by a live deal in this
+     * session, so the board plays the deal for it. A card that was already on the
+     * board when the page opened or reconnected, or that arrived without a deal, is
+     * `false` and is simply shown in place. Reset when a new hand starts.
+     */
+    dealtSlots: boolean[];
+}
+
 /**
  * Custom hook to handle community-card deal animations.
  *
@@ -33,7 +52,8 @@ const allHidden = (): boolean[] => new Array<boolean>(BOARD_SLOTS).fill(false);
  * @param _tableId The ID of the table (not used - Context manages subscription)
  * @returns Object containing per-slot revealed state for the community cards
  */
-export const useCardAnimations = (_tableId?: string): CardAnimationsReturn => {
+export const useCardAnimations = (_tableId?: string, options: UseCardAnimationsOptions = {}): BoardCardAnimations => {
+    const dealTogether = options.dealTogether === true;
     const { gameState } = useGameStateContext();
     const { latestItem } = useGameEventsContext();
     const ackDone = useAnimationAck(latestItem?.decoration.animations ?? []);
@@ -46,6 +66,9 @@ export const useCardAnimations = (_tableId?: string): CardAnimationsReturn => {
     const [revealedSlots, setRevealedSlots] = useState<boolean[]>(() =>
         Array.from({ length: BOARD_SLOTS }, (_, i) => i < cardCount)
     );
+
+    // Slots put down by a live deal (not shown from an already-dealt board).
+    const [dealtSlots, setDealtSlots] = useState<boolean[]>(allHidden);
 
     const timersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
     // Slots with an in-flight staggered drop; a non-deal commit must not clobber them.
@@ -64,6 +87,7 @@ export const useCardAnimations = (_tableId?: string): CardAnimationsReturn => {
         clearTimers();
         animatingRef.current = new Set();
         setRevealedSlots(Array.from({ length: BOARD_SLOTS }, (_, i) => i < cardCount));
+        setDealtSlots(allHidden());
     }, [latestItem, cardCount]);
 
     useEffect(() => {
@@ -75,6 +99,7 @@ export const useCardAnimations = (_tableId?: string): CardAnimationsReturn => {
             clearTimers();
             animatingRef.current = new Set();
             setRevealedSlots(allHidden());
+            setDealtSlots(allHidden());
             return;
         }
 
@@ -119,11 +144,16 @@ export const useCardAnimations = (_tableId?: string): CardAnimationsReturn => {
 
         // Reveal (drop in) the newly-dealt slots one at a time.
         for (let slot = startSlot; slot < cardCount; slot++) {
-            const delay = stagger * (slot - startSlot + 1);
+            const delay = dealTogether ? stagger : stagger * (slot - startSlot + 1);
             timersRef.current.push(
                 setTimeout(() => {
                     animatingRef.current.delete(slot);
                     setRevealedSlots(prev => {
+                        const next = [...prev];
+                        next[slot] = true;
+                        return next;
+                    });
+                    setDealtSlots(prev => {
                         const next = [...prev];
                         next[slot] = true;
                         return next;
@@ -142,13 +172,14 @@ export const useCardAnimations = (_tableId?: string): CardAnimationsReturn => {
             const doneAt = stagger * newCardCount + CARD_DROP_MS;
             timersRef.current.push(setTimeout(() => ackDone(ackId), doneAt));
         }
-    }, [latestItem, cardCount, ackDone]);
+    }, [latestItem, cardCount, ackDone, dealTogether]);
 
     // Cleanup on unmount.
     useEffect(() => () => clearTimers(), []);
 
     return {
         revealedSlots,
+        dealtSlots,
         showThreeCards: cardCount >= 3
     };
 };

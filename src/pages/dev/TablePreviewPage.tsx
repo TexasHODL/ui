@@ -1,6 +1,8 @@
-import { useCallback, useLayoutEffect, useMemo } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { GameFormat, GameVariant } from "@block52/poker-vm-sdk";
+import { DEFAULT_DECORATION, type GameStreamItem } from "@block52/poker-ui-core/bus/types";
+import { CARD_STAGGER_MS } from "@block52/poker-ui-core/bus/timing";
 import Table from "../../components/playPage/Table";
 import { GameActionsProvider } from "../../context/gameState/GameActionsContext";
 import { GameDataProvider } from "../../context/gameState/GameDataContext";
@@ -15,6 +17,7 @@ import { ReplayProvider } from "../../context/gameState/ReplayContext";
 import { STORAGE_KEYS } from "../../constants/storageKeys";
 import { getCosmosAddressSync } from "../../utils/cosmosAccountUtils";
 import {
+    COMMUNITY,
     PREVIEW_BOARD_COUNTS,
     PREVIEW_BUTTON_STATES,
     PREVIEW_FORMATS,
@@ -39,6 +42,26 @@ const PREVIEW_WALLET_FLAG = "b52_table_preview_wallet";
 
 /** Buttons render only while the socket reads as live. Preview has no socket. */
 const PREVIEW_LIVE_CONNECTION: ConnectionState = { status: "live", attempt: 0 };
+
+/**
+ * What the bus would commit for the Board buttons: a hand start when the board is
+ * cleared, a dealCards hint (the new street's cards) when it grows, and a plain commit
+ * when it shrinks. Lets the dev panel play the board's deal; a page opened with
+ * ?board=N still shows the board in place, like a refresh.
+ */
+const previewBoardItem = (seq: number, from: number, to: number): GameStreamItem => ({
+    seq,
+    receivedAt: 0,
+    kind: "state",
+    classified: { kind: "actionAccepted" } as GameStreamItem["classified"],
+    events: to === 0 ? [{ type: "handStarted", handNumber: seq }] : [],
+    decoration: {
+        ...DEFAULT_DECORATION,
+        animations: to > from ? [{ kind: "dealCards", staggerMs: CARD_STAGGER_MS, cards: COMMUNITY.slice(from, to) }] : []
+    },
+    raw: {},
+    synthetic: false
+});
 
 const subscribeToTable = () => {};
 const unsubscribeFromTable = () => {};
@@ -72,6 +95,8 @@ const releasePreviewWallet = (): void => {
 const TablePreviewPage = () => {
     const [searchParams, setSearchParams] = useSearchParams();
     const options = useMemo(() => parsePreviewSearch(searchParams), [searchParams]);
+    const [boardItem, setBoardItem] = useState<GameStreamItem | null>(null);
+    const boardSeq = useRef(0);
 
     claimPreviewWallet();
     const heroAddress = getCosmosAddressSync() || PREVIEW_HERO_ADDRESS;
@@ -104,6 +129,10 @@ const TablePreviewPage = () => {
 
     const update = useCallback((patch: Partial<PreviewOptions>) => {
         const next: PreviewOptions = { ...options, ...patch };
+        if (next.board !== options.board) {
+            boardSeq.current += 1;
+            setBoardItem(previewBoardItem(boardSeq.current, options.board, next.board));
+        }
         if (!next.allDealers && next.dealer > next.seats) next.dealer = 1;
         setSearchParams(previewSearchParams(next), { replace: true });
     }, [options, setSearchParams]);
@@ -125,7 +154,7 @@ const TablePreviewPage = () => {
                             pendingAction={null}
                             connection={connection}
                         >
-                            <GameEventsProvider latestItem={null} ackAnimation={ackAnimation} isPlayingSuspense={() => false}>
+                            <GameEventsProvider latestItem={boardItem} ackAnimation={ackAnimation} isPlayingSuspense={() => false}>
                                 <GameDataProvider gameState={gameState} isOptimistic={false}>
                                     <PreviewSeatActionsContext.Provider value={options.allActions ? PREVIEW_SEAT_ACTIONS : null}>
                                         <ShowAllDealerButtonsProvider enabled={options.allDealers}>
@@ -241,7 +270,7 @@ const PreviewPanel = ({ options, onChange }: PreviewPanelProps) => {
                     {PREVIEW_BUTTON_LABELS[state]}
                 </button>
             ))}
-            <span style={labelStyle}>Board</span>
+            <span style={labelStyle} title="Going up a street deals it like a live hand; 0 starts a new hand">Board</span>
             {PREVIEW_BOARD_COUNTS.map(count => (
                 <button
                     key={count}

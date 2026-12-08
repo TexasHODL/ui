@@ -40,7 +40,7 @@ export type PreviewButtonState = (typeof PREVIEW_BUTTON_STATES)[number];
 export const PREVIEW_RUNOUTS = ["reveal", "flop", "turn", "river"] as const;
 export type PreviewRunout = (typeof PREVIEW_RUNOUTS)[number];
 
-const COMMUNITY = ["AH", "KD", "QC", "JH", "TS"];
+export const COMMUNITY = ["AH", "KD", "QC", "JH", "TS"];
 
 export interface PreviewOptions {
     seats: PreviewSeatCount;
