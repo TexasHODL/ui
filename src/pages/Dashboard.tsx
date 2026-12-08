@@ -5,7 +5,7 @@ import { TABLE_SEAT_OPTIONS } from "../utils/sngAdvancedParams";
 import { formatUsd, formatMicroUsd } from "@block52/poker-ui-core/utils/moneyDisplay";
 import "../components/common/TableCreation.css";
 import React, { useEffect, useRef, useState, useCallback, useMemo } from "react";
-import { localDateTimeToUnixSeconds, scheduledStartRejection, LATE_REGISTRATION_LEVEL_OPTIONS, lateRegistrationOptionLabel } from "@block52/poker-ui-core/utils/scheduledSng";
+import { LATE_REGISTRATION_LEVEL_OPTIONS, lateRegistrationOptionLabel } from "@block52/poker-ui-core/utils/scheduledSng";
 import "./Dashboard.css";
 import styles from "./Dashboard.module.css";
 
@@ -14,7 +14,7 @@ import { ETH_CHAIN_ID } from "../config/constants";
 import { useConnection as useWagmiAccount, useSwitchChain } from "wagmi";
 
 import { calculateBuyIn } from "@block52/poker-ui-core/utils/buyInUtils";
-import { hasValue, isNullish, hasContent } from "@block52/ui-sdk/helpers";
+import { hasElements, hasValue, isNullish, hasContent } from "@block52/ui-sdk/helpers";
 import { readUsdcBalance } from "../utils/usdcBalance";
 import { BLIND_LEVELS, DEFAULT_BLIND_LEVEL_INDEX, DEFAULT_SNG_BLIND_LEVEL_MINUTES, SNG_BLINDS } from "@block52/poker-ui-core/constants/blindLevels";
 import { usdcToMicroBigInt, microToUsdc } from "@block52/poker-ui-core/constants/currency";
@@ -38,15 +38,29 @@ import type { CreateTableOptions } from "../hooks/game/useNewTable";
 // Cosmos wallet utils
 import { isValidSeedPhrase } from "../utils/cosmos";
 import { bettingLimitLabel, creatableBettingLimits, defaultBettingLimitFor, isTournamentFormat, toCreatableBettingLimit, toGameVariant } from "@block52/poker-ui-core/utils/gameFormatUtils";
-import { CREATE_GAME_TYPES, SCHEDULED_SIT_AND_GO_NOTE, createdTableFormat, createGameTypeFormat, createGameTypeLabel, isMultiTableCreateType, isScheduledCreateType, toCreateGameType, type CreateGameType } from "../utils/createGameType";
+import { CREATE_GAME_TYPES, SCHEDULED_SIT_AND_GO_NOTE, createGameTypeFormat, createGameTypeLabel, isMultiTableCreateType, isScheduledCreateType, toCreateGameType, type CreateGameType } from "../utils/createGameType";
 import { TournamentCreateFields, type TournamentCreateFieldsHandle } from "../components/tournament/TournamentCreateFields";
 import { DEFAULT_TOURNAMENT_FORM_VALUES, MTT_SEATS_PER_TABLE_OPTIONS } from "../utils/tournamentCreate";
 import { useTournamentActions } from "../hooks/tournament/useTournamentActions";
 import { computeTableCreationFeeMicro, CREATION_FEE_BIG_BLINDS } from "../utils/tableCreationFee";
-import { choiceUsesFormBlinds, openingBlindsOf, previewBlindLevels, sngBlindFields } from "@block52/poker-ui-core/utils/blindStructureChoice";
+import { choiceUsesFormBlinds, openingBlindsOf, previewBlindLevels } from "@block52/poker-ui-core/utils/blindStructureChoice";
 import { SNG_PREVIEW_LEVEL_COUNT } from "../utils/sngAdvancedParams";
 import { AnteControls, BlindPreviewTable, BlindStructureSelect, CustomBlindStructureInput } from "../components/BlindStructureFields";
 import { useBlindStructureForm } from "../hooks/useBlindStructureForm";
+import { useTableFavourites } from "../hooks/useTableFavourites";
+import { TableFavourites } from "../components/TableFavourites";
+import { buildTableCreateOptions, buildTournamentCreate } from "../utils/tableFavouriteCreate";
+import { summarizeFavouriteSetup } from "../utils/tableFavouriteSummary";
+import {
+    isMttFavouriteSetup,
+    normalizeFavouriteName,
+    withFavouriteStartTime,
+    type FavouriteSetup,
+    type MttFavouriteSetup,
+    type TableFavourite,
+    type TableFavouriteSetup
+} from "@block52/poker-ui-core/utils/tableFavourites";
+import { FaRegStar } from "react-icons/fa";
 
 // Password protection utils
 import { checkAuthCookie, isPasswordProtectionEnabled, handlePasswordSubmit as utilHandlePasswordSubmit, handlePasswordKeyPress as utilHandlePasswordKeyPress } from "../utils/passwordProtectionUtils";
@@ -90,6 +104,24 @@ const Dashboard: React.FC = () => {
     const mttFields = useRef<TournamentCreateFieldsHandle>(null);
     const [mttSeatsPerTable, setMttSeatsPerTable] = useState(DEFAULT_TOURNAMENT_FORM_VALUES.seatsPerTable);
     const tournamentActions = useTournamentActions(async () => undefined);
+
+    // Table Favourites (ui#279): saved setups, created again in one click.
+    const tableFavourites = useTableFavourites();
+    /** The create modal shows the favourites list instead of the form (ui#279). */
+    const [showFavouritesInModal, setShowFavouritesInModal] = useState(false);
+    /** The Save as favourite name field in the create modal; null = hidden. */
+    const [favouriteDraftName, setFavouriteDraftName] = useState<string | null>(null);
+    const [favouriteMessage, setFavouriteMessage] = useState("");
+    /** The favourite the create modal was opened from (Edit / Set start time). */
+    const [editingFavouriteId, setEditingFavouriteId] = useState<string | null>(null);
+    const [modalFavouriteNotice, setModalFavouriteNotice] = useState("");
+    /** Multi-table fields to open with, and a key to remount them when a favourite is applied. */
+    const [mttInitial, setMttInitial] = useState<MttFavouriteSetup | undefined>(undefined);
+    const [mttFieldsKey, setMttFieldsKey] = useState(0);
+    const [favouritePendingId, setFavouritePendingId] = useState<string | null>(null);
+    const [favouriteErrors, setFavouriteErrors] = useState<Record<string, string>>({});
+    /** The favourite whose last create failed in the create hook; its message is the hook's error. */
+    const [favouriteFailure, setFavouriteFailure] = useState<{ id: string; source: "table" | "tournament" } | null>(null);
 
     // Removed: Ethereum private key import modal states
 
@@ -232,60 +264,15 @@ const Dashboard: React.FC = () => {
         setCreateGameError("");
 
         try {
-            // Build game options from modal selections
-            // For Sit & Go/Tournament, use the same value for min and max buy-in
-            const isTournament = isTournamentFormat(modalGameFormat);
-
-            // Sit & Go: only when the player turns the card on. Tournament: always.
-            // A start time is sent as format tournament (SDK 1.24 refuses it on a sit-and-go).
-            const sitAndGoScheduleOn = modalGameType === "sit-and-go" && modalScheduled;
-            const scheduled = isScheduledCreateType(modalGameType) || sitAndGoScheduleOn;
-            const startTime = scheduled ? localDateTimeToUnixSeconds(modalScheduledStart) : undefined;
-            const created = createdTableFormat(modalGameType, sitAndGoScheduleOn, startTime);
-            if (scheduled && startTime !== undefined) {
-                const rejection = scheduledStartRejection(startTime, modalSngMinPlayers, modalPlayerCount);
-                if (rejection) {
-                    setCreateGameError(rejection);
-                    return;
-                }
-            }
-
-            // A custom blind structure must parse before anything is sent (ui#860).
-            if (isTournament && blindPlan.error) {
-                setCreateGameError(`Blind structure: ${blindPlan.error}`);
+            // The same build the Table Favourites use (utils/tableFavouriteCreate), from the modal's fields.
+            const built = buildTableCreateOptions(tableSetupSnapshot(), { rakeOwner: cosmosWallet.address, name: normalizedTableName });
+            if (!built.ok) {
+                setCreateGameError(built.error);
                 return;
             }
 
-            const gameOptions: CreateTableOptions = {
-                format: created.format,
-                variant: modalGameVariant,
-                bettingLimit: modalBettingLimit,
-                minBuyIn: isTournament ? modalSitAndGoBuyIn : calculatedMinBuyIn,
-                maxBuyIn: isTournament ? modalSitAndGoBuyIn : calculatedMaxBuyIn,
-                // Cash tables can start heads-up. A scheduled table is a tournament and
-                // may start short; an unscheduled sit-and-go still requires every seat.
-                minPlayers: modalGameFormat === GameFormat.CASH ? 2 : scheduled ? Math.min(modalPlayerCount, Math.max(2, modalSngMinPlayers)) : modalPlayerCount,
-                maxPlayers: modalGameFormat === GameFormat.CASH ? modalMaxPlayers : modalPlayerCount,
-                smallBlind: modalSmallBlind,
-                bigBlind: modalBigBlind,
-                name: normalizedTableName || undefined,
-                ...(isTournament && {
-                    sng: {
-                        startingStack: modalStartingStack,
-                        // A structure carries its own level times; the opening level's is sent for the lobby.
-                        ...sngBlindFields(blindPlan, modalBlindLevelDuration),
-                        entryFee,
-                        ...(scheduled && { startTime: created.startTime }),
-                        ...(isScheduledCreateType(modalGameType) && modalLateRegLevels > 0 && { lateRegistrationLevels: modalLateRegLevels })
-                    }
-                }),
-                ...(modalGameFormat === GameFormat.CASH && enableRake && { rake: {
-                    rakeFreeThreshold: rakeThreshold, rakePercentage, rakeCap, owner: cosmosWallet.address
-                } })
-            };
-
             // Use the createTable function from the hook (Cosmos SDK)
-            const result = await createTable(gameOptions);
+            const result = await createTable(built.options);
 
             if (result) {
                 setShowCreateGameModal(false);
@@ -300,6 +287,219 @@ const Dashboard: React.FC = () => {
             setCreateGameError(error instanceof Error ? error.message : "An unexpected error occurred");
         }
     };
+
+    // ---- Table Favourites (ui#279) ----
+
+    /** The single-table fields as they are now: what Save as favourite keeps and what Create table submits. */
+    const tableSetupSnapshot = (): TableFavouriteSetup => ({
+        gameType: modalGameType === "multi-table" ? "sit-and-go" : modalGameType,
+        variant: modalGameVariant,
+        bettingLimit: modalBettingLimit,
+        sitAndGoBuyIn: modalSitAndGoBuyIn,
+        playerCount: modalPlayerCount,
+        maxPlayers: modalMaxPlayers,
+        cashBlindLevelIndex: selectedBlindLevel,
+        minBuyInBB: modalMinBuyInBB,
+        maxBuyInBB: modalMaxBuyInBB,
+        startingStack: modalStartingStack,
+        blindLevelMinutes: modalBlindLevelDuration,
+        sngBlindsIndex: modalSngBlindsIndex,
+        scheduled: modalScheduled,
+        scheduledStart: modalScheduledStart,
+        minPlayers: modalSngMinPlayers,
+        lateRegistrationLevels: modalLateRegLevels,
+        entryFee,
+        rakeEnabled: enableRake,
+        rakeThreshold,
+        rakePercentage,
+        rakeCap,
+        blinds: blindForm.saved
+    });
+
+    /** The modal's setup for a favourite: the multi-table fields or the single-table ones. */
+    const currentFavouriteSetup = (): FavouriteSetup | undefined =>
+        isMultiTableCreateType(modalGameType) ? mttFields.current?.snapshot() : tableSetupSnapshot();
+
+    /** Fill the create modal's single-table fields from a saved setup. */
+    const applyTableSetup = (setup: TableFavouriteSetup) => {
+        setModalGameType(setup.gameType);
+        setModalGameVariant(setup.variant);
+        setModalBettingLimit(setup.bettingLimit);
+        setModalSitAndGoBuyIn(setup.sitAndGoBuyIn);
+        setModalPlayerCount(setup.playerCount);
+        setModalMaxPlayers(setup.maxPlayers);
+        setSelectedBlindLevel(setup.cashBlindLevelIndex);
+        setModalMinBuyInBB(setup.minBuyInBB);
+        setModalMaxBuyInBB(setup.maxBuyInBB);
+        setModalStartingStack(setup.startingStack);
+        setModalBlindLevelDuration(setup.blindLevelMinutes);
+        setModalSngBlindsIndex(setup.sngBlindsIndex);
+        setModalScheduled(setup.scheduled);
+        setModalScheduledStart(setup.scheduledStart);
+        setModalSngMinPlayers(setup.minPlayers);
+        setModalLateRegLevels(setup.lateRegistrationLevels);
+        setEntryFee(setup.entryFee);
+        setEnableRake(setup.rakeEnabled);
+        setRakeThreshold(setup.rakeThreshold);
+        setRakePercentage(setup.rakePercentage);
+        setRakeCap(setup.rakeCap);
+        blindForm.restore(setup.blinds);
+    };
+
+    /** Clears the modal's favourite state (closing it, or opening a fresh one). */
+    const resetModalFavouriteState = () => {
+        setShowFavouritesInModal(false);
+        setFavouriteDraftName(null);
+        setFavouriteMessage("");
+        setEditingFavouriteId(null);
+        setModalFavouriteNotice("");
+    };
+
+    const openCreateModal = () => {
+        setCreateGameError("");
+        resetModalFavouriteState();
+        if (hasValue(mttInitial)) {
+            setMttInitial(undefined);
+            setMttFieldsKey(key => key + 1);
+        }
+        setShowCreateGameModal(true);
+    };
+
+    /**
+     * Open the create modal filled from a favourite. "edit" keeps its start time;
+     * "start" clears an expired one so the player sets a new time, nothing else.
+     */
+    const openFavouriteInModal = (favourite: TableFavourite, mode: "edit" | "start") => {
+        const setup = mode === "start" ? withFavouriteStartTime(favourite.setup, "") : favourite.setup;
+        if (isMttFavouriteSetup(setup)) {
+            setModalGameType("multi-table");
+            setMttSeatsPerTable(setup.values.seatsPerTable);
+            setMttInitial(setup);
+            setMttFieldsKey(key => key + 1);
+        } else {
+            applyTableSetup(setup);
+        }
+        setModalTableName("");
+        setCreateGameError("");
+        tournamentActions.clearError();
+        setFavouriteDraftName(null);
+        setFavouriteMessage("");
+        setShowFavouritesInModal(false);
+        setEditingFavouriteId(favourite.id);
+        setModalFavouriteNotice(
+            mode === "start"
+                ? `Set a new start time for “${favourite.name}”, then create it. Update favourite keeps the new time.`
+                : `Editing “${favourite.name}”. Update favourite saves your changes; tables already created are not changed.`
+        );
+        setShowCreateGameModal(true);
+    };
+
+    const startSaveFavourite = () => {
+        const setup = currentFavouriteSetup();
+        if (isNullish(setup)) return;
+        const summary = summarizeFavouriteSetup(setup, Date.now());
+        setFavouriteMessage("");
+        setFavouriteDraftName(normalizeFavouriteName(`${summary.type} ${summary.buyIn.split(" ")[0]}`));
+    };
+
+    const saveFavourite = () => {
+        const setup = currentFavouriteSetup();
+        if (isNullish(setup) || isNullish(favouriteDraftName)) return;
+        const edit = tableFavourites.add(favouriteDraftName, setup);
+        if (!edit.ok) {
+            setFavouriteMessage(edit.error);
+            return;
+        }
+        setFavouriteDraftName(null);
+        setEditingFavouriteId(edit.favourite.id);
+        setFavouriteMessage(`Saved “${edit.favourite.name}” to Table favourites. Nothing was created or charged.`);
+    };
+
+    const editingFavourite = tableFavourites.favourites.find(f => f.id === editingFavouriteId);
+
+    const updateEditedFavourite = () => {
+        const setup = currentFavouriteSetup();
+        if (isNullish(setup) || isNullish(editingFavourite)) return;
+        const edit = tableFavourites.updateSetup(editingFavourite.id, setup);
+        setFavouriteMessage(edit.ok ? `Updated “${edit.favourite.name}”.` : edit.error);
+    };
+
+    const favouriteBusy = hasValue(favouritePendingId) || isCreatingTable || tournamentActions.busy;
+
+    /** One-click create (ui#279): the saved setup through the same create flow as the modal, without opening it. */
+    const createFromFavourite = async (favourite: TableFavourite) => {
+        if (favouriteBusy) return;
+        const { id, setup } = favourite;
+        const fail = (message: string) => setFavouriteErrors(current => ({ ...current, [id]: message }));
+        setFavouriteErrors(current => ({ ...current, [id]: "" }));
+        setFavouriteFailure(null);
+        if (!cosmosWallet.address) {
+            fail("No Block52 wallet found. Please create or import a Block52 wallet first.");
+            return;
+        }
+        setFavouritePendingId(id);
+        try {
+            if (isMttFavouriteSetup(setup)) {
+                const built = buildTournamentCreate(setup, Date.now());
+                if (isNullish(built.params)) {
+                    fail(built.error ?? "Open Edit and check the tournament setup.");
+                    return;
+                }
+                const tournamentId = await tournamentActions.create(built.params);
+                if (hasValue(tournamentId)) {
+                    // Same as the modal's own Create tournament: close the modal.
+                    setShowCreateGameModal(false);
+                    resetModalFavouriteState();
+                    void cosmosWallet.refreshBalance();
+                } else {
+                    setFavouriteFailure({ id, source: "tournament" });
+                }
+                return;
+            }
+            const built = buildTableCreateOptions(setup, { rakeOwner: cosmosWallet.address });
+            if (!built.ok) {
+                fail(built.error);
+                return;
+            }
+            const fee = built.resolved.feeMicro;
+            if (isNullish(fee) || fee > usdcToMicroBigInt(numericUsdcBalance)) {
+                fail(isNullish(fee) ? "The chain can't price this setup. Open Edit and check the blinds and buy-in." : `You need $${formatMicroUsd(fee.toString())} to create this table; your balance is $${formatUsd(numericUsdcBalance)}.`);
+                return;
+            }
+            const result = await createTable(built.options);
+            if (result) {
+                // Same as the modal's own Create table: close the modal and show the Table created popup.
+                setShowCreateGameModal(false);
+                resetModalFavouriteState();
+                setCreationReceipt(result);
+                setTablesRevision(revision => revision + 1);
+                void cosmosWallet.refreshBalance();
+            } else {
+                setFavouriteFailure({ id, source: "table" });
+            }
+        } catch (error) {
+            console.error("Error creating from favourite:", error);
+            fail(error instanceof Error ? error.message : "An unexpected error occurred");
+        } finally {
+            setFavouritePendingId(null);
+        }
+    };
+
+    const renameFavourite = (id: string, name: string): string | undefined => {
+        const edit = tableFavourites.rename(id, name);
+        return edit.ok ? undefined : edit.error;
+    };
+
+    const deleteFavourite = (id: string) => {
+        tableFavourites.remove(id);
+        if (editingFavouriteId === id) setEditingFavouriteId(null);
+    };
+
+    const favouriteErrorMessages = useMemo(() => {
+        if (isNullish(favouriteFailure)) return favouriteErrors;
+        const hookError = favouriteFailure.source === "table" ? createTableError?.message : tournamentActions.error;
+        return { ...favouriteErrors, [favouriteFailure.id]: hookError ?? "Creation failed. Your favourite is kept; try again." };
+    }, [favouriteErrors, favouriteFailure, createTableError, tournamentActions.error]);
 
     // Cosmos wallet handlers
     const handleImportCosmosSeed = async () => {
@@ -695,10 +895,39 @@ const Dashboard: React.FC = () => {
                                 setShowCreateGameModal(false);
                                 setCreateGameError("");
                                 setModalTableName("");
+                                resetModalFavouriteState();
                             }}
                         >
                                 <ModalHeader kicker="Your game, your table" titleId="create-table-title" title="Create a table." subtitle="Choose your setup. Invite your players." />
-                                <div className="creation-form-grid">
+                                <div className={styles.modalFavouritesRow}>
+                                    {!showFavouritesInModal && (
+                                        <button type="button" className="creation-secondary" onClick={() => setShowFavouritesInModal(true)} data-testid="table-favourites-toggle">
+                                            <FaRegStar aria-hidden="true" /> Favourites
+                                            {hasElements(tableFavourites.favourites) && ` (${tableFavourites.favourites.length})`}
+                                        </button>
+                                    )}
+                                </div>
+                                {showFavouritesInModal && (
+                                    <TableFavourites
+                                        favourites={tableFavourites.favourites}
+                                        pendingId={favouritePendingId}
+                                        busy={favouriteBusy}
+                                        errors={favouriteErrorMessages}
+                                        balanceUsdc={numericUsdcBalance}
+                                        onCreate={favourite => void createFromFavourite(favourite)}
+                                        onSetStartTime={favourite => openFavouriteInModal(favourite, "start")}
+                                        onEdit={favourite => openFavouriteInModal(favourite, "edit")}
+                                        onRename={renameFavourite}
+                                        onDelete={deleteFavourite}
+                                        onBack={() => setShowFavouritesInModal(false)}
+                                    />
+                                )}
+                                <div className="creation-form-grid" style={showFavouritesInModal ? { display: "none" } : undefined}>
+                                    {hasContent(modalFavouriteNotice) && (
+                                        <p className="creation-span creation-notice" data-testid="favourite-modal-notice">
+                                            {modalFavouriteNotice}
+                                        </p>
+                                    )}
                                     {!isMultiTableCreateType(modalGameType) && (
                                     <>
                                     {/* Optional paid table name (poker-vm#337): $0.10/char, live preview */}
@@ -798,7 +1027,9 @@ const Dashboard: React.FC = () => {
                                             </select>
                                         </div>
                                         <TournamentCreateFields
+                                            key={mttFieldsKey}
                                             ref={mttFields}
+                                            initial={mttInitial}
                                             layout="stack"
                                             hideSeatsField
                                             seatsPerTable={mttSeatsPerTable}
@@ -1203,12 +1434,60 @@ const Dashboard: React.FC = () => {
                                         <p className="creation-span text-red-500 text-sm">{tournamentActions.error}</p>
                                     )}
 
-                                    <div className="creation-span flex justify-end space-x-3">
+                                    {hasValue(favouriteDraftName) && (
+                                        <div className="creation-span" data-testid="favourite-save-row">
+                                            <label htmlFor="favourite-name" className="block text-white text-sm mb-1">
+                                                Favourite name
+                                            </label>
+                                            <div className="flex flex-wrap gap-3">
+                                                <input
+                                                    id="favourite-name"
+                                                    type="text"
+                                                    value={favouriteDraftName}
+                                                    maxLength={40}
+                                                    onChange={e => setFavouriteDraftName(e.target.value)}
+                                                    onKeyDown={e => {
+                                                        if (e.key === "Enter") saveFavourite();
+                                                    }}
+                                                    autoFocus
+                                                    className="flex-1 min-w-0 p-2 rounded bg-gray-700 text-white border border-gray-600 focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-500/50 transition-all duration-200"
+                                                />
+                                                <button type="button" onClick={saveFavourite} className="creation-secondary" data-testid="favourite-save-confirm">
+                                                    Save favourite
+                                                </button>
+                                                <button type="button" onClick={() => setFavouriteDraftName(null)} className="creation-secondary">
+                                                    Cancel
+                                                </button>
+                                            </div>
+                                            <p className="text-xs text-gray-400 mt-1">
+                                                Saves this setup in this browser without creating a table or charging anything. The table name isn&apos;t saved.
+                                            </p>
+                                        </div>
+                                    )}
+                                    {hasContent(favouriteMessage) && (
+                                        <p className="creation-span text-xs text-gray-400" role="status">
+                                            {favouriteMessage}
+                                        </p>
+                                    )}
+
+                                    <div className="creation-span flex flex-wrap items-center justify-between gap-3">
+                                    <div className="flex flex-wrap gap-3">
+                                        {hasValue(editingFavourite) && (
+                                            <button type="button" onClick={updateEditedFavourite} className="creation-secondary" data-testid="favourite-update">
+                                                Update favourite
+                                            </button>
+                                        )}
+                                        <button type="button" onClick={startSaveFavourite} className="creation-secondary" data-testid="save-as-favourite">
+                                            <FaRegStar aria-hidden="true" /> Save as favourite
+                                        </button>
+                                    </div>
+                                    <div className="flex justify-end space-x-3 ml-auto">
                                         <button
                                             onClick={() => {
                                                 setShowCreateGameModal(false);
                                                 setCreateGameError("");
                                                 setModalTableName("");
+                                                resetModalFavouriteState();
                                             }}
                                             className="creation-secondary"
                                         >
@@ -1238,6 +1517,7 @@ const Dashboard: React.FC = () => {
                                                 "Create table"
                                             )}
                                         </button>
+                                    </div>
                                     </div>
                                 </div>
                         </CreationDialog>
@@ -1278,10 +1558,7 @@ const Dashboard: React.FC = () => {
                                 <TableCreatedModal receipt={creationReceipt} onClose={closeCreationReceipt} />
                                 <TableList
                                     refreshKey={tablesRevision}
-                                    onCreateTable={() => {
-                                        setCreateGameError("");
-                                        setShowCreateGameModal(true);
-                                    }}
+                                    onCreateTable={openCreateModal}
                                 />
                                 {/* Powered by Block52 — shown below table on small/mid screens */}
                                 <div className="flex lg:hidden items-center justify-center opacity-30 py-4">
