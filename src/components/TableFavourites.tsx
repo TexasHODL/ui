@@ -1,5 +1,4 @@
 import React, { useState } from "react";
-import { FaRegStar, FaStar } from "react-icons/fa";
 import { formatMicroUsd, formatUsd } from "@block52/poker-ui-core/utils/moneyDisplay";
 import { usdcToMicroBigInt } from "@block52/poker-ui-core/constants/currency";
 import {
@@ -14,20 +13,6 @@ import { summarizeFavouriteSetup } from "../utils/tableFavouriteSummary";
 import { TOURNAMENT_MIN_LEAD_SECONDS } from "../utils/tournamentCreate";
 import styles from "./TableFavourites.module.css";
 
-/** The "Favourites" button beside Create table in the lobby header (ui#279). */
-export const TableFavouritesButton: React.FC<{ count: number; open: boolean; onClick: () => void }> = ({ count, open, onClick }) => (
-    <button type="button" className={styles.toggle} aria-expanded={open} aria-controls="table-favourites" onClick={onClick} data-testid="table-favourites-toggle">
-        {open ? <FaStar aria-hidden="true" /> : <FaRegStar aria-hidden="true" />} Favourites
-        {count > 0 && <span className={styles.count}>{count}</span>}
-    </button>
-);
-
-/** A finished one-click creation: where to open what was created. */
-export interface FavouriteCreated {
-    href: string;
-    label: string;
-}
-
 interface TableFavouritesProps {
     favourites: TableFavourite[];
     /** The favourite being created now, if any. */
@@ -35,7 +20,6 @@ interface TableFavouritesProps {
     /** Any creation is running (only one at a time). */
     busy: boolean;
     errors: Record<string, string>;
-    created: Record<string, FavouriteCreated>;
     /** Game wallet balance, USDC. */
     balanceUsdc: number;
     onCreate: (favourite: TableFavourite) => void;
@@ -45,15 +29,15 @@ interface TableFavouritesProps {
     /** Returns an error to show, or undefined when renamed. */
     onRename: (id: string, name: string) => string | undefined;
     onDelete: (id: string) => void;
-    onClose: () => void;
+    /** Back to the create form in the same modal. */
+    onBack: () => void;
 }
 
-const FavouriteCard: React.FC<{ favourite: TableFavourite } & Omit<TableFavouritesProps, "favourites" | "onClose" | "errors" | "created"> & { error?: string; done?: FavouriteCreated }> = ({
+const FavouriteCard: React.FC<{ favourite: TableFavourite } & Omit<TableFavouritesProps, "favourites" | "onBack" | "errors"> & { error?: string }> = ({
     favourite,
     pendingId,
     busy,
     error,
-    done,
     balanceUsdc,
     onCreate,
     onSetStartTime,
@@ -164,11 +148,6 @@ const FavouriteCard: React.FC<{ favourite: TableFavourite } & Omit<TableFavourit
                     {error}
                 </p>
             )}
-            {hasValue(done) && (
-                <p className={styles.success} role="status">
-                    Created. <a href={done.href}>{done.label}</a>
-                </p>
-            )}
 
             <div className={styles.actions}>
                 {hasValue(startNotice) ? (
@@ -220,26 +199,26 @@ const FavouriteCard: React.FC<{ favourite: TableFavourite } & Omit<TableFavourit
  * goes through the lobby's own create flow; this list only shows and asks.
  */
 export const TableFavourites: React.FC<TableFavouritesProps> = props => {
-    const { favourites, errors, created, onClose } = props;
+    const { favourites, errors, onBack } = props;
     return (
-        <section id="table-favourites" className={styles.panel} aria-label="Table favourites">
+        <section id="table-favourites" className={styles.panel} aria-label="Table favourites" data-testid="table-favourites-list">
+            <button type="button" className={`creation-secondary ${styles.back}`} onClick={onBack} data-testid="table-favourites-back">
+                ← Back to create table
+            </button>
             <div className={styles.head}>
                 <div>
-                    <h2>Table favourites</h2>
+                    <h3>Table favourites</h3>
                     <p>Your saved setups, kept in this browser. Create one again in a click.</p>
                 </div>
-                <button type="button" className={styles.close} onClick={onClose} aria-label="Close table favourites">
-                    ×
-                </button>
             </div>
             {isEmpty(favourites) ? (
                 <p className={styles.empty}>
-                    No favourites yet. Open <strong>Create table</strong>, set it up, then choose <strong>Save as favourite</strong>.
+                    No favourites yet. Go back, set up a table, then choose <strong>Save as favourite</strong>.
                 </p>
             ) : (
                 <ul className={styles.list}>
                     {favourites.map(favourite => (
-                        <FavouriteCard key={favourite.id} favourite={favourite} {...props} error={errors[favourite.id]} done={created[favourite.id]} />
+                        <FavouriteCard key={favourite.id} favourite={favourite} {...props} error={errors[favourite.id]} />
                     ))}
                 </ul>
             )}

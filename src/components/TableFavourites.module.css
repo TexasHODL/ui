@@ -1,43 +1,9 @@
-/* Table Favourites (ui#279). Colours come from the theme tokens, so dark and
-   light mode follow the rest of the lobby; buttons match the lobby header's. */
-.toggle {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 9px;
-    padding: 11px 16px;
-    border-radius: 10px;
-    border: 1px solid var(--theme-line, #ffffff24);
-    background: var(--theme-line, #ffffff05);
-    color: var(--theme-ink, #e5dfee);
-    font-size: 15px;
-    font-weight: 700;
-    white-space: nowrap;
-}
-.toggle:hover,
-.toggle[aria-expanded="true"] {
-    border-color: var(--theme-accent, #bd80ed);
-    background: var(--theme-wash, #b14cff15);
-}
-.toggle svg {
-    color: var(--theme-hot, #ff9717);
-}
-.count {
-    min-width: 20px;
-    padding: 1px 6px;
-    border-radius: 999px;
-    background: var(--theme-wash, #b14cff30);
-    color: var(--theme-ink, #f5f1fa);
-    font-size: 12px;
-    line-height: 18px;
-    text-align: center;
-}
+/* Table Favourites (ui#279), shown inside the Create table modal. Colours come from the theme tokens, so dark and light mode follow the rest of the lobby. */
 .panel {
-    margin-bottom: 24px;
-    padding: 18px;
-    border: 1px solid var(--theme-line, #ffffff12);
-    border-radius: 14px;
-    background: var(--theme-surface, #0c0a10c9);
+    min-width: 0;
+}
+.back {
+    margin-bottom: 12px;
 }
 .head {
     display: flex;
@@ -46,7 +12,7 @@
     gap: 12px;
     margin-bottom: 14px;
 }
-.head h2 {
+.head h3 {
     font-size: 18px;
     font-weight: 700;
     color: var(--theme-ink, #f5f1fa);
@@ -59,20 +25,6 @@
 }
 .empty strong {
     color: var(--theme-ink, #f5f1fa);
-}
-.close {
-    width: 32px;
-    height: 32px;
-    flex: none;
-    border-radius: 8px;
-    border: 1px solid var(--theme-line, #ffffff24);
-    color: var(--theme-muted, #a7a1b0);
-    font-size: 20px;
-    line-height: 1;
-}
-.close:hover {
-    color: var(--theme-ink, #f5f1fa);
-    border-color: var(--theme-accent, #bd80ed);
 }
 .list {
     display: grid;
@@ -130,8 +82,7 @@
     color: var(--theme-ink, #e5dfee);
 }
 .notice,
-.error,
-.success {
+.error {
     font-size: 12px;
     line-height: 1.4;
 }
@@ -141,14 +92,7 @@
 .error {
     color: var(--theme-danger, #f87171);
 }
-.success {
-    color: var(--theme-ink, #55dda2);
-}
-.success a {
-    font-weight: 700;
-    text-decoration: underline;
-    color: var(--theme-accent, #c18af0);
-}
+
 .actions {
     display: flex;
     flex-wrap: wrap;
@@ -226,14 +170,8 @@
     outline-offset: 3px;
 }
 @media (max-width: 760px) {
-    .toggle {
-        padding: 10px;
-        font-size: 13px;
-        gap: 6px;
-    }
-    .panel {
-        padding: 14px;
-        margin-bottom: 18px;
+    .head {
+        flex-wrap: wrap;
     }
     .list {
         grid-template-columns: 1fr;

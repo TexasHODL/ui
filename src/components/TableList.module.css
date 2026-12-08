@@ -68,12 +68,6 @@
 .createButton:hover {
     filter: brightness(1.1);
 }
-/* Create table and the buttons beside it (Table Favourites, ui#279). */
-.overviewActions {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-}
 .stats {
     display: flex;
     align-items: center;
@@ -440,11 +434,6 @@
         padding: 10px;
         font-size: 13px;
         gap: 6px;
-    }
-    .overviewActions {
-        flex-direction: column-reverse;
-        align-items: stretch;
-        gap: 8px;
     }
     .overview p {
         max-width: 240px;

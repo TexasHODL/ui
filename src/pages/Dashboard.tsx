@@ -14,7 +14,7 @@ import { ETH_CHAIN_ID } from "../config/constants";
 import { useConnection as useWagmiAccount, useSwitchChain } from "wagmi";
 
 import { calculateBuyIn } from "@block52/poker-ui-core/utils/buyInUtils";
-import { hasValue, isNullish, hasContent } from "@block52/ui-sdk/helpers";
+import { hasElements, hasValue, isNullish, hasContent } from "@block52/ui-sdk/helpers";
 import { readUsdcBalance } from "../utils/usdcBalance";
 import { BLIND_LEVELS, DEFAULT_BLIND_LEVEL_INDEX, DEFAULT_SNG_BLIND_LEVEL_MINUTES, SNG_BLINDS } from "@block52/poker-ui-core/constants/blindLevels";
 import { usdcToMicroBigInt, microToUsdc } from "@block52/poker-ui-core/constants/currency";
@@ -48,7 +48,7 @@ import { SNG_PREVIEW_LEVEL_COUNT } from "../utils/sngAdvancedParams";
 import { AnteControls, BlindPreviewTable, BlindStructureSelect, CustomBlindStructureInput } from "../components/BlindStructureFields";
 import { useBlindStructureForm } from "../hooks/useBlindStructureForm";
 import { useTableFavourites } from "../hooks/useTableFavourites";
-import { TableFavourites, TableFavouritesButton, type FavouriteCreated } from "../components/TableFavourites";
+import { TableFavourites } from "../components/TableFavourites";
 import { buildTableCreateOptions, buildTournamentCreate } from "../utils/tableFavouriteCreate";
 import { summarizeFavouriteSetup } from "../utils/tableFavouriteSummary";
 import {
@@ -107,7 +107,8 @@ const Dashboard: React.FC = () => {
 
     // Table Favourites (ui#279): saved setups, created again in one click.
     const tableFavourites = useTableFavourites();
-    const [showFavourites, setShowFavourites] = useState(false);
+    /** The create modal shows the favourites list instead of the form (ui#279). */
+    const [showFavouritesInModal, setShowFavouritesInModal] = useState(false);
     /** The Save as favourite name field in the create modal; null = hidden. */
     const [favouriteDraftName, setFavouriteDraftName] = useState<string | null>(null);
     const [favouriteMessage, setFavouriteMessage] = useState("");
@@ -121,7 +122,6 @@ const Dashboard: React.FC = () => {
     const [favouriteErrors, setFavouriteErrors] = useState<Record<string, string>>({});
     /** The favourite whose last create failed in the create hook; its message is the hook's error. */
     const [favouriteFailure, setFavouriteFailure] = useState<{ id: string; source: "table" | "tournament" } | null>(null);
-    const [favouriteCreated, setFavouriteCreated] = useState<Record<string, FavouriteCreated>>({});
 
     // Removed: Ethereum private key import modal states
 
@@ -348,6 +348,7 @@ const Dashboard: React.FC = () => {
 
     /** Clears the modal's favourite state (closing it, or opening a fresh one). */
     const resetModalFavouriteState = () => {
+        setShowFavouritesInModal(false);
         setFavouriteDraftName(null);
         setFavouriteMessage("");
         setEditingFavouriteId(null);
@@ -383,6 +384,7 @@ const Dashboard: React.FC = () => {
         tournamentActions.clearError();
         setFavouriteDraftName(null);
         setFavouriteMessage("");
+        setShowFavouritesInModal(false);
         setEditingFavouriteId(favourite.id);
         setModalFavouriteNotice(
             mode === "start"
@@ -430,10 +432,6 @@ const Dashboard: React.FC = () => {
         const { id, setup } = favourite;
         const fail = (message: string) => setFavouriteErrors(current => ({ ...current, [id]: message }));
         setFavouriteErrors(current => ({ ...current, [id]: "" }));
-        setFavouriteCreated(current => {
-            const { [id]: _done, ...rest } = current;
-            return rest;
-        });
         setFavouriteFailure(null);
         if (!cosmosWallet.address) {
             fail("No Block52 wallet found. Please create or import a Block52 wallet first.");
@@ -449,7 +447,9 @@ const Dashboard: React.FC = () => {
                 }
                 const tournamentId = await tournamentActions.create(built.params);
                 if (hasValue(tournamentId)) {
-                    setFavouriteCreated(current => ({ ...current, [id]: { href: `/tournament/${tournamentId}`, label: "Open tournament" } }));
+                    // Same as the modal's own Create tournament: close the modal.
+                    setShowCreateGameModal(false);
+                    resetModalFavouriteState();
                     void cosmosWallet.refreshBalance();
                 } else {
                     setFavouriteFailure({ id, source: "tournament" });
@@ -468,12 +468,11 @@ const Dashboard: React.FC = () => {
             }
             const result = await createTable(built.options);
             if (result) {
+                // Same as the modal's own Create table: close the modal and show the Table created popup.
+                setShowCreateGameModal(false);
+                resetModalFavouriteState();
                 setCreationReceipt(result);
                 setTablesRevision(revision => revision + 1);
-                setFavouriteCreated(current => ({
-                    ...current,
-                    [id]: result.gameId ? { href: `/table/${result.gameId}`, label: "Open table" } : { href: `/explorer/tx/${result.txHash}`, label: "View transaction" }
-                }));
                 void cosmosWallet.refreshBalance();
             } else {
                 setFavouriteFailure({ id, source: "table" });
@@ -900,7 +899,30 @@ const Dashboard: React.FC = () => {
                             }}
                         >
                                 <ModalHeader kicker="Your game, your table" titleId="create-table-title" title="Create a table." subtitle="Choose your setup. Invite your players." />
-                                <div className="creation-form-grid">
+                                <div className={styles.modalFavouritesRow}>
+                                    {!showFavouritesInModal && (
+                                        <button type="button" className="creation-secondary" onClick={() => setShowFavouritesInModal(true)} data-testid="table-favourites-toggle">
+                                            <FaRegStar aria-hidden="true" /> Favourites
+                                            {hasElements(tableFavourites.favourites) && ` (${tableFavourites.favourites.length})`}
+                                        </button>
+                                    )}
+                                </div>
+                                {showFavouritesInModal && (
+                                    <TableFavourites
+                                        favourites={tableFavourites.favourites}
+                                        pendingId={favouritePendingId}
+                                        busy={favouriteBusy}
+                                        errors={favouriteErrorMessages}
+                                        balanceUsdc={numericUsdcBalance}
+                                        onCreate={favourite => void createFromFavourite(favourite)}
+                                        onSetStartTime={favourite => openFavouriteInModal(favourite, "start")}
+                                        onEdit={favourite => openFavouriteInModal(favourite, "edit")}
+                                        onRename={renameFavourite}
+                                        onDelete={deleteFavourite}
+                                        onBack={() => setShowFavouritesInModal(false)}
+                                    />
+                                )}
+                                <div className="creation-form-grid" style={showFavouritesInModal ? { display: "none" } : undefined}>
                                     {hasContent(modalFavouriteNotice) && (
                                         <p className="creation-span creation-notice" data-testid="favourite-modal-notice">
                                             {modalFavouriteNotice}
@@ -1537,31 +1559,6 @@ const Dashboard: React.FC = () => {
                                 <TableList
                                     refreshKey={tablesRevision}
                                     onCreateTable={openCreateModal}
-                                    createActions={
-                                        <TableFavouritesButton
-                                            count={tableFavourites.favourites.length}
-                                            open={showFavourites}
-                                            onClick={() => setShowFavourites(open => !open)}
-                                        />
-                                    }
-                                    belowOverview={
-                                        showFavourites && (
-                                            <TableFavourites
-                                                favourites={tableFavourites.favourites}
-                                                pendingId={favouritePendingId}
-                                                busy={favouriteBusy}
-                                                errors={favouriteErrorMessages}
-                                                created={favouriteCreated}
-                                                balanceUsdc={numericUsdcBalance}
-                                                onCreate={favourite => void createFromFavourite(favourite)}
-                                                onSetStartTime={favourite => openFavouriteInModal(favourite, "start")}
-                                                onEdit={favourite => openFavouriteInModal(favourite, "edit")}
-                                                onRename={renameFavourite}
-                                                onDelete={deleteFavourite}
-                                                onClose={() => setShowFavourites(false)}
-                                            />
-                                        )
-                                    }
                                 />
                                 {/* Powered by Block52 — shown below table on small/mid screens */}
                                 <div className="flex lg:hidden items-center justify-center opacity-30 py-4">

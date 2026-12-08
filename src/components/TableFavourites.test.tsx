@@ -36,14 +36,13 @@ const renderList = (overrides: Partial<React.ComponentProps<typeof TableFavourit
         pendingId: null,
         busy: false,
         errors: {},
-        created: {},
         balanceUsdc: 10,
         onCreate: jest.fn(),
         onSetStartTime: jest.fn(),
         onEdit: jest.fn(),
         onRename: jest.fn(() => undefined),
         onDelete: jest.fn(),
-        onClose: jest.fn(),
+        onBack: jest.fn(),
         ...overrides
     };
     render(<TableFavourites {...props} />);
@@ -72,11 +71,16 @@ describe("TableFavourites (ui#279)", () => {
         expect(props.onSetStartTime).toHaveBeenCalledWith(expired);
     });
 
-    it("disables Create while a creation is pending and shows errors and the new table's link", () => {
-        renderList({ busy: true, pendingId: "a", errors: { a: "Chain said no" }, created: { b: { href: "/table/0x1", label: "Open table" } } });
+    it("disables Create while a creation is pending and shows the error on the card", () => {
+        renderList({ busy: true, pendingId: "a", errors: { a: "Chain said no" } });
         expect(screen.getByRole("button", { name: "Creating…" })).toBeDisabled();
         expect(screen.getByRole("alert")).toHaveTextContent("Chain said no");
-        expect(screen.getByRole("link", { name: "Open table" })).toHaveAttribute("href", "/table/0x1");
+    });
+
+    it("has a way back to the create form", () => {
+        const props = renderList();
+        fireEvent.click(screen.getByRole("button", { name: "← Back to create table" }));
+        expect(props.onBack).toHaveBeenCalledTimes(1);
     });
 
     it("disables Create when the balance can't cover the fee", () => {

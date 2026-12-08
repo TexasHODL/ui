@@ -134,3 +134,10 @@
 .copyIconBtnCopied {
   color: var(--accent-success);
 }
+
+/* The Favourites button under the Create table modal header (ui#279). */
+.modalFavouritesRow:not(:empty) {
+    display: flex;
+    justify-content: flex-end;
+    margin-bottom: 16px;
+}
