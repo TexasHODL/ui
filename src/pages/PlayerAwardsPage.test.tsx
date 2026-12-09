@@ -10,6 +10,7 @@ jest.mock("../hooks/player/usePlayerAwards", () => ({
     usePlayerAwards: () => ({
         awards: [],
         rankedPlayers: 0,
+        failedPlayers: 0,
         loading: false,
         error: null,
         refetch: jest.fn()
