@@ -65,6 +65,11 @@ test.each([2, 6, 9])("%i-seat portrait selects its own board placement", tableSi
     expect(container.querySelector(".community-board")).toHaveAttribute("data-portrait-seats", String(tableSize));
     expect(container.querySelector(".community-pots")).toContainElement(screen.getByText("Main pot"));
 });
+test("cards already on the board are shown in place, with no deal animation", () => {
+    const { container } = render(<TableBoard {...props} communityCards={["QD", "8S", "TH"]} winnerCards={undefined} />);
+    expect(container.querySelectorAll(".community-card-row .card.board-deal")).toHaveLength(0);
+    expect(screen.getAllByAltText("Card Front")).toHaveLength(3);
+});
 test("empty community slots keep their places without a visible box", () => {
     const { container } = render(<TableBoard {...props} communityCards={["QD", "8S", "TH"]} />);
     const row = container.querySelector(".community-card-row");

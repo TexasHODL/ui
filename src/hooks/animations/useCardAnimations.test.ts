@@ -78,6 +78,68 @@ describe("useCardAnimations", () => {
         expect(result.current.showThreeCards).toBe(true);
     });
 
+    it("puts the flop down together for the dealer deal (dealTogether)", () => {
+        const { result, rerender } = renderHook(() => useCardAnimations(undefined, { dealTogether: true }));
+        setCommunityCards(["AH", "KD", "2C"]);
+        setLatestItem(
+            makeItem(
+                [{ type: "roundAdvanced", from: TexasHoldemRound.PREFLOP, to: TexasHoldemRound.FLOP, newCommunityCards: ["AH", "KD", "2C"] }],
+                [dealHint(["AH", "KD", "2C"], TexasHoldemRound.FLOP)]
+            )
+        );
+        rerender();
+        expect(result.current.revealedSlots.slice(0, 3)).toEqual([false, false, false]);
+        expect(result.current.dealtSlots.slice(0, 3)).toEqual([false, false, false]);
+        act(() => jest.advanceTimersByTime(100));
+        expect(result.current.revealedSlots.slice(0, 3)).toEqual([true, true, true]);
+        expect(result.current.dealtSlots.slice(0, 3)).toEqual([true, true, true]);
+    });
+
+    it("shows a board that is already dealt on mount in place, with no deal to play", () => {
+        setCommunityCards(["AH", "KD", "2C", "9S"]);
+        const { result } = renderHook(() => useCardAnimations(undefined, { dealTogether: true }));
+        expect(result.current.revealedSlots).toEqual([true, true, true, true, false]);
+        expect(result.current.dealtSlots).toEqual([false, false, false, false, false]);
+    });
+
+    it("keeps the flop's deal flags when the turn is dealt, and deals only the turn", () => {
+        const { result, rerender } = renderHook(() => useCardAnimations(undefined, { dealTogether: true }));
+        setCommunityCards(["AH", "KD", "2C"]);
+        setLatestItem(makeItem([], [dealHint(["AH", "KD", "2C"], TexasHoldemRound.FLOP)]));
+        rerender();
+        act(() => jest.advanceTimersByTime(100));
+        setCommunityCards(["AH", "KD", "2C", "9S"]);
+        setLatestItem(makeItem([], [dealHint(["9S"], TexasHoldemRound.TURN)]));
+        rerender();
+        expect(result.current.revealedSlots.slice(0, 4)).toEqual([true, true, true, false]);
+        act(() => jest.advanceTimersByTime(100));
+        expect(result.current.revealedSlots.slice(0, 4)).toEqual([true, true, true, true]);
+        expect(result.current.dealtSlots.slice(0, 5)).toEqual([true, true, true, true, false]);
+    });
+
+    it("does not mark a card as dealt when it arrives without a deal (reconnect)", () => {
+        const { result, rerender } = renderHook(() => useCardAnimations(undefined, { dealTogether: true }));
+        setCommunityCards(["AH", "KD", "2C"]);
+        setLatestItem(makeItem([]));
+        rerender();
+        expect(result.current.revealedSlots.slice(0, 3)).toEqual([true, true, true]);
+        expect(result.current.dealtSlots.slice(0, 3)).toEqual([false, false, false]);
+    });
+
+    it("clears the deal flags when the next hand starts", () => {
+        const { result, rerender } = renderHook(() => useCardAnimations(undefined, { dealTogether: true }));
+        setCommunityCards(["AH", "KD", "2C"]);
+        setLatestItem(makeItem([], [dealHint(["AH", "KD", "2C"], TexasHoldemRound.FLOP)]));
+        rerender();
+        act(() => jest.advanceTimersByTime(100));
+        expect(result.current.dealtSlots.slice(0, 3)).toEqual([true, true, true]);
+        setCommunityCards([]);
+        setLatestItem(makeItem([{ type: "handStarted" } as GameEvent]));
+        rerender();
+        expect(result.current.revealedSlots).toEqual([false, false, false, false, false]);
+        expect(result.current.dealtSlots).toEqual([false, false, false, false, false]);
+    });
+
     it("acks the bus when the last card's drop completes (Phase 5)", () => {
         const { result, rerender } = renderHook(() => useCardAnimations());
 

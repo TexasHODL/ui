@@ -105,7 +105,7 @@
     flex-shrink: 0;
     margin-left: 0;
 }
-[data-mobile-readable] .community-card-row { gap: calc(3 * var(--mobile-unit)); }
+[data-mobile-readable] .community-card-row { gap: calc(3 * var(--mobile-unit)); --deal-gap: calc(3 * var(--mobile-unit)); }
 /* Card faces are 550×805. A 39×51 box is too short, and object-fit: cover
    then crops the rank and suit. Slots use the same rule, so they match. */
 [data-mobile-readable] .community-card-row > div,
