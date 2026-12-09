@@ -26,8 +26,11 @@ import {
     PREVIEW_SEAT_ACTIONS,
     PREVIEW_SEAT_COUNTS,
     type PreviewOptions,
+    type PreviewAnteStep,
+    buildPreviewAnteState,
     buildPreviewState,
     parsePreviewSearch,
+    previewAnteActions,
     previewIsHeroTurn,
     previewSearchParams
 } from "./previewTableState";
@@ -97,12 +100,15 @@ const TablePreviewPage = () => {
     const options = useMemo(() => parsePreviewSearch(searchParams), [searchParams]);
     const [boardItem, setBoardItem] = useState<GameStreamItem | null>(null);
     const boardSeq = useRef(0);
+    // Deal antes: the hand number and which of its two commits the table is showing.
+    const [anteHand, setAnteHand] = useState<{ hand: number; step: PreviewAnteStep } | null>(null);
+    const anteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
     claimPreviewWallet();
     const heroAddress = getCosmosAddressSync() || PREVIEW_HERO_ADDRESS;
     const gameState = useMemo(
-        () => buildPreviewState(options, heroAddress),
-        [options, heroAddress]
+        () => (anteHand ? buildPreviewAnteState(options, heroAddress, anteHand.hand, anteHand.step) : buildPreviewState(options, heroAddress)),
+        [options, heroAddress, anteHand]
     );
 
     useLayoutEffect(() => {
@@ -128,6 +134,8 @@ const TablePreviewPage = () => {
     );
 
     const update = useCallback((patch: Partial<PreviewOptions>) => {
+        clearTimeout(anteTimer.current);
+        setAnteHand(null);
         const next: PreviewOptions = { ...options, ...patch };
         if (next.board !== options.board) {
             boardSeq.current += 1;
@@ -136,6 +144,29 @@ const TablePreviewPage = () => {
         if (!next.allDealers && next.dealer > next.seats) next.dealer = 1;
         setSearchParams(previewSearchParams(next), { replace: true });
     }, [options, setSearchParams]);
+
+    // Deal antes: the small blind posts alone, then a beat later the big blind comes with every ante.
+    const dealAntes = useCallback(() => {
+        clearTimeout(anteTimer.current);
+        boardSeq.current += 1;
+        const hand = 100 + boardSeq.current;
+        const commit = (step: PreviewAnteStep): GameStreamItem => {
+            boardSeq.current += 1;
+            return {
+                ...previewBoardItem(boardSeq.current, 0, 0),
+                events: [
+                    ...(step === 1 ? [{ type: "handStarted" as const, handNumber: hand }] : []),
+                    ...previewAnteActions(options, heroAddress, step).map(action => ({ type: "playerActed" as const, action }))
+                ]
+            };
+        };
+        setAnteHand({ hand, step: 1 });
+        setBoardItem(commit(1));
+        anteTimer.current = setTimeout(() => {
+            setAnteHand({ hand, step: 2 });
+            setBoardItem(commit(2));
+        }, 450);
+    }, [options, heroAddress]);
 
     return (
         <>
@@ -169,17 +200,19 @@ const TablePreviewPage = () => {
                     </ReplayProvider>
                 </GameMetaProvider>
             </GameActionsProvider>
-            <PreviewPanelGate options={options} onChange={update} />
+            <PreviewPanelGate options={options} onChange={update} onDealAntes={dealAntes} />
         </>
     );
 };
 
 interface PreviewPanelProps {
+    /** Plays a hand start with antes: antes into the pot first, then the small and big blind. */
+    onDealAntes?: () => void;
     options: PreviewOptions;
     onChange: (patch: Partial<PreviewOptions>) => void;
 }
 
-const PreviewPanel = ({ options, onChange }: PreviewPanelProps) => {
+const PreviewPanel = ({ options, onChange, onDealAntes }: PreviewPanelProps) => {
     const stepDealer = (delta: number) => {
         if (options.allDealers) {
             onChange({ allDealers: false, dealer: delta > 0 ? 1 : options.seats });
@@ -282,6 +315,9 @@ const PreviewPanel = ({ options, onChange }: PreviewPanelProps) => {
                     {count}
                 </button>
             ))}
+            <button type="button" data-testid="table-preview-deal-antes" onClick={onDealAntes} style={buttonStyle(false)} title="A new hand with antes: every ante goes into the pot first, then the small blind and the big blind">
+                Deal antes
+            </button>
             <button
                 type="button"
                 aria-pressed={options.nft}
@@ -302,10 +338,10 @@ const PreviewPanel = ({ options, onChange }: PreviewPanelProps) => {
     );
 };
 
-const PreviewPanelGate = ({ options, onChange }: PreviewPanelProps) => {
+const PreviewPanelGate = ({ options, onChange, onDealAntes }: PreviewPanelProps) => {
     // The fixture is the dialog. The dev panel is fixed over the banner the dialog must clear.
     if (options.dialog || options.runout) return null;
-    return <PreviewPanel options={options} onChange={onChange} />;
+    return <PreviewPanel options={options} onChange={onChange} onDealAntes={onDealAntes} />;
 };
 
 const PREVIEW_BUTTON_LABELS: Record<(typeof PREVIEW_BUTTON_STATES)[number], string> = {
