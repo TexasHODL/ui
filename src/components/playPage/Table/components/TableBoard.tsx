@@ -62,7 +62,7 @@ export const TableBoard: React.FC<TableBoardProps> = ({
     // into place when its staggered flag turns on, one after another. Late mount /
     // replay reveals already-dealt slots immediately.
     // The board is dealt like a dealer, on every table appearance (utils/dealerDeal): the
-    // flop drops as a pile, fans out and turns over 3-2-1; the turn and river drop and turn.
+    // flop drops as a pile, fans out and turns over left to right; the turn and river drop and turn.
     // dealtSlots marks the cards a live deal put down; a card already on the board when the
     // page opened or reconnected is shown in place, so the deal never replays on a refresh.
     const { revealedSlots, dealtSlots } = useCardAnimations(undefined, { dealTogether: true });

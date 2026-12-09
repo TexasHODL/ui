@@ -29,10 +29,10 @@ describe("TableBoard dealer deal", () => {
             expect(dealt).toHaveLength(4);
             expect([...dealt].map(el => el.getAttribute("data-deal-kind"))).toEqual(["flop", "flop", "flop", "single"]);
             expect([...dealt].map(el => (el as HTMLElement).style.getPropertyValue("--deal-slot"))).toEqual(["0", "1", "2", "0"]);
-            // flips from the third flop card back to the first
+            // flips left to right: first flop card, then second, then third
             const flipAt = [...dealt].map(el => parseInt((el as HTMLElement).style.getPropertyValue("--deal-flip-at"), 10));
-            expect(flipAt[2]).toBeLessThan(flipAt[1]);
-            expect(flipAt[1]).toBeLessThan(flipAt[0]);
+            expect(flipAt[0]).toBeLessThan(flipAt[1]);
+            expect(flipAt[1]).toBeLessThan(flipAt[2]);
             unmount();
         }
     });
