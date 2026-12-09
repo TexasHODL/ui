@@ -4,6 +4,7 @@ import { TableBoard } from "./TableBoard";
 import type { PotDisplayValues } from "@block52/poker-ui-core/utils/potDisplayUtils";
 import type { CardBackStyle } from "../../../../utils/cardImages";
 
+jest.mock("../../../../hooks/game/useGameEvents", () => ({ useGameEvents: () => [] }));
 jest.mock("../../../../hooks/animations/useCardAnimations", () => ({ useCardAnimations: () => ({ revealedSlots: [true, true, true, true, true] }) }));
 jest.mock("../../../../utils/cardImages", () => ({ getCardImageUrl: (card: string) => `/cards/${card}.svg`, getCardBackUrl: () => "/back.svg" }));
 jest.mock("./TotalPotDisplay", () => ({ TotalPotDisplay: () => <div>Total pot</div> }));
@@ -12,7 +13,7 @@ jest.mock("../../../../context/GameSettingsContext", () => ({ useGameSettings: (
 
 const props = {
     clubLogo: "/logo.png",
-    potDisplayValues: { showTotalPot: true, showMainPot: true, totalPot: "576", mainPot: "500", isTournamentStyle: true } as PotDisplayValues,
+    potDisplayValues: { showTotalPot: true, showMainPot: true, totalPot: "576", mainPot: "500", totalPotRaw: 576n, mainPotRaw: 500n, pots: [], isPreflop: false, showSidePots: false, isTournamentStyle: true } as PotDisplayValues,
     communityCards: ["QD", "8S", "TH", "2C", "QC"],
     isSitAndGoWaitingForPlayers: false,
     cardBackStyle: "classic" as CardBackStyle,

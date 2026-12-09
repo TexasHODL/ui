@@ -586,3 +586,56 @@ export const buildPreviewState = (options: PreviewOptions, heroAddress: string):
         signature: ""
     };
 };
+
+/** The two commits of a hand that starts with antes: the small blind alone, then the big blind with every ante (as the engine posts them). */
+export type PreviewAnteStep = 1 | 2;
+
+const ANTE_FIXTURE = { cash: { sb: "10000", bb: "20000", ante: "20000" }, chips: { sb: "650", bb: "1300", ante: "130" } } as const;
+
+const anteAction = (seat: number, address: string, action: PlayerActionType | NonPlayerActionType, amount: string, index: number): ActionDTO => ({
+    playerId: address,
+    seat,
+    action,
+    amount,
+    round: TexasHoldemRound.ANTE,
+    index,
+    timestamp: Date.now()
+});
+
+/** The actions that arrive with each step of an ante hand (dev panel: Deal antes). */
+export const previewAnteActions = (options: PreviewOptions, heroAddress: string, step: PreviewAnteStep): ActionDTO[] => {
+    const f = options.format === "cash" ? ANTE_FIXTURE.cash : ANTE_FIXTURE.chips;
+    const bigBlindSeat = Math.min(2, options.seats);
+    const sb = anteAction(1, previewSeatAddress(1, heroAddress), PlayerActionType.SMALL_BLIND, f.sb, 1);
+    if (step === 1) return [sb];
+    const antes = Array.from({ length: options.seats }, (_, i) => anteAction(i + 1, previewSeatAddress(i + 1, heroAddress), NonPlayerActionType.ANTE, f.ante, i + 3));
+    return [anteAction(bigBlindSeat, previewSeatAddress(bigBlindSeat, heroAddress), PlayerActionType.BIG_BLIND, f.bb, 2), ...antes];
+};
+
+/**
+ * The table as it is while a hand starts with antes: round "ante", the blinds
+ * and (from step 2) every seat's ante in the log, the pot holding all of it.
+ * Plays the "antes first, then the small and big blind" sequence on /table-preview.
+ */
+export const buildPreviewAnteState = (options: PreviewOptions, heroAddress: string, hand: number, step: PreviewAnteStep): TexasHoldemStateDTO => {
+    const base = buildPreviewState({ ...options, board: 0, buttons: "none", holeCards: true, win: false, noBets: false }, heroAddress);
+    const f = options.format === "cash" ? ANTE_FIXTURE.cash : ANTE_FIXTURE.chips;
+    const bigBlindSeat = Math.min(2, options.seats);
+    const previousActions = [...previewAnteActions(options, heroAddress, 1), ...(step === 2 ? previewAnteActions(options, heroAddress, 2) : [])];
+    const blindOf = (seat: number): string => (seat === 1 ? f.sb : seat === bigBlindSeat && step === 2 ? f.bb : "0");
+    const players = base.players.map(p => ({ ...p, sumOfBets: blindOf(p.seat), lastAction: undefined, legalActions: [] }));
+    const total = previousActions.reduce((sum, a) => sum + BigInt(a.amount), 0n).toString();
+    return {
+        ...base,
+        gameOptions: { ...base.gameOptions, ante: f.ante },
+        players,
+        previousActions,
+        pots: [total],
+        totalPot: total,
+        round: TexasHoldemRound.ANTE,
+        handNumber: hand,
+        communityCards: [],
+        winners: [],
+        nextToAct: 0
+    } as TexasHoldemStateDTO;
+};

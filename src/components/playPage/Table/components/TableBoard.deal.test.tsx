@@ -4,6 +4,7 @@ import type { PotDisplayValues } from "@block52/poker-ui-core/utils/potDisplayUt
 import type { CardBackStyle } from "../../../../utils/cardImages";
 
 let mockDealt: boolean[] = [true, true, true, false, false];
+jest.mock("../../../../hooks/game/useGameEvents", () => ({ useGameEvents: () => [] }));
 jest.mock("../../../../hooks/animations/useCardAnimations", () => ({
     useCardAnimations: () => ({ revealedSlots: [true, true, true, true, false], dealtSlots: mockDealt })
 }));
@@ -14,7 +15,7 @@ jest.mock("../../../../context/GameSettingsContext", () => ({ useGameSettings: (
 
 const props = {
     clubLogo: "/logo.png",
-    potDisplayValues: { showTotalPot: true, showMainPot: false, totalPot: "10", mainPot: "10", isTournamentStyle: false } as PotDisplayValues,
+    potDisplayValues: { showTotalPot: true, showMainPot: false, totalPot: "10", mainPot: "10", totalPotRaw: 10n, mainPotRaw: 10n, pots: [], isPreflop: false, showSidePots: false, isTournamentStyle: false } as PotDisplayValues,
     communityCards: ["QD", "8S", "TH", "2C"],
     isSitAndGoWaitingForPlayers: false,
     cardBackStyle: "classic" as CardBackStyle

@@ -7,6 +7,8 @@ import Badge from "../../common/Badge";
 import { useShowAllDealerButtons } from "../../../../context/ShowAllDealerButtonsContext";
 
 const chipAmounts: Record<number, string> = { 1: "2000000", 2: "0" };
+jest.mock("../../../../hooks/game/useGameEvents", () => ({ useGameEvents: () => [] }));
+jest.mock("../../../../hooks/animations/useBlindHeldForAntes", () => ({ useBlindHeldForAntes: () => false }));
 jest.mock("../../../../hooks/player/usePlayerChipData", () => ({
     usePlayerChipData: (seat: number) => ({ chipAmount: chipAmounts[seat] ?? "0" })
 }));

@@ -13,6 +13,7 @@ import { getCardBackUrl, CardBackStyle } from "../../../../utils/cardImages";
 import { useCardFaceUrl } from "../../../../theme/useTableStyles";
 import { PotDisplayValues } from "@block52/poker-ui-core/utils/potDisplayUtils";
 import { useCardAnimations } from "../../../../hooks/animations/useCardAnimations";
+import { usePotHeldForAntes } from "../../../../hooks/animations/usePotHeldForAntes";
 import { useGameSettings } from "../../../../context/GameSettingsContext";
 import OppositePlayerCards from "../../Card/OppositePlayerCards";
 import { TotalPotDisplay } from "./TotalPotDisplay";
@@ -44,9 +45,12 @@ export interface TableBoardProps {
     winnerCards?: Set<string>;
 }
 
+/** What the pot pills show, as one string: a new object with the same amounts is no change. */
+const potKey = (pot: PotDisplayValues): string => `${pot.totalPotRaw}|${pot.mainPotRaw}|${pot.pots.map(p => p.raw).join(",")}`;
+
 export const TableBoard: React.FC<TableBoardProps> = ({
     clubLogo,
-    potDisplayValues,
+    potDisplayValues: livePot,
     communityCards,
     isSitAndGoWaitingForPlayers,
     cardBackStyle,
@@ -67,6 +71,8 @@ export const TableBoard: React.FC<TableBoardProps> = ({
     // page opened or reconnected is shown in place, so the deal never replays on a refresh.
     const { revealedSlots, dealtSlots } = useCardAnimations(undefined, { dealTogether: true });
     const { potAsChips, showMainPot: mainPotSetting } = useGameSettings();
+    // The pot keeps its number until the antes' chips reach it (chipMotion ANTE_LAND_MS).
+    const { value: potDisplayValues, landed: antesLanded } = usePotHeldForAntes(livePot, potKey);
     // Main Pot shows only if the player turned it on (Settings, default off).
     const showMainPot = mainPotSetting && potDisplayValues.showMainPot;
     // Faces come from the deck chosen in Settings > Cards.
@@ -157,7 +163,7 @@ export const TableBoard: React.FC<TableBoardProps> = ({
                 {/* Hide pot display when sit-and-go is waiting for players */}
                 {/* Fixed-height pot slot (ui#918): the pots grow upward from its bottom edge, so the
                     community cards never move with the pot count, pot-as-chips or street. */}
-                <div className="pot-slot" data-testid="pot-slot">
+                <div className="pot-slot" data-testid="pot-slot" data-ante-landed={antesLanded ? "true" : undefined}>
                 {!isSitAndGoWaitingForPlayers && (
                     <div className="pot-stack community-pots flex flex-col items-center lg:flex-row lg:items-end lg:gap-6">
                         {potDisplayValues.showTotalPot && (
