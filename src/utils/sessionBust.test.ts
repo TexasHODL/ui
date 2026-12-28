@@ -123,6 +123,31 @@ describe("sessionBustFor", () => {
         expect(sessionBustFor(claimed, [claimed], meta, PLAYER)).toBeUndefined();
     });
 
+    it("uses the best result when a re-entered player won after busting", () => {
+        const open = row();
+        const meta = finished({
+            results: [
+                { place: 8, playerId: PLAYER, payout: "0" },
+                { place: 2, playerId: OTHER, payout: "3840000" },
+                { place: 1, playerId: PLAYER, payout: "6400000" }
+            ]
+        });
+        expect(sessionBustFor(open, [open], meta, PLAYER)).toBeUndefined();
+        expect(eliminationLookupsFor([open], [open], { [open.gameId]: meta }, PLAYER)).toEqual([]);
+    });
+
+    it("shows the best place when every re-entry busted", () => {
+        const open = row();
+        const meta = finished({
+            results: [
+                { place: 8, playerId: PLAYER, payout: "0" },
+                { place: 4, playerId: PLAYER, payout: "0" },
+                { place: 1, playerId: OTHER, payout: "6400000" }
+            ]
+        });
+        expect(sessionBustFor(open, [open], meta, PLAYER)).toEqual({ placeLabel: "4th" });
+    });
+
     it("does not treat a missing payout as a bust", () => {
         const open = row();
         const meta = finished({ results: [{ place: 2, playerId: PLAYER }] });

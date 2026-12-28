@@ -16,7 +16,8 @@ import { displayGameFormat } from "./createGameType";
 import { formatGameFormatDisplay, formatTableGameDisplay, getBlindsForDisplay, toGameFormat, toGameVariant } from "@block52/poker-ui-core/utils/gameFormatUtils";
 import { hasContent, hasValue } from "@block52/ui-sdk/helpers";
 import { formatMicroUsd } from "@block52/poker-ui-core/utils/moneyDisplay";
-import { placeOrdinal, resolvePrizePlace, type GamePrizeMeta } from "./transactionUtils";
+import { parseTournamentGameId } from "@block52/poker-ui-core/utils/tableUrl";
+import { bestPlayerResult, placeOrdinal, resolvePrizePlace, type GamePrizeMeta } from "./transactionUtils";
 
 /** Filter value that shows every session. */
 export const ALL_SESSION_GAMES = "all";
@@ -149,7 +150,7 @@ export function filterSessionRows<T extends { gameId: string }>(rows: T[], label
  * "1st", "2nd", … for a prize row whose place is in the game record.
  * Undefined when it isn't a prize, or the record doesn't say — never a guess.
  */
-export function sessionPrizePlaceLabel(row: { isPrize: boolean; cashOut?: number }, meta: GamePrizeMeta | undefined, player: string): string | undefined {
+export function sessionPrizePlaceLabel(row: { isPrize: boolean; cashOut?: number; gameId?: string }, meta: GamePrizeMeta | undefined, player: string): string | undefined {
     if (!row.isPrize || !hasValue(meta) || !hasContent(player)) return undefined;
     const place = resolvePrizePlace({
         player,
@@ -157,8 +158,10 @@ export function sessionPrizePlaceLabel(row: { isPrize: boolean; cashOut?: number
         payouts: meta.payouts,
         prizeAmount: hasValue(row.cashOut) ? String(row.cashOut) : undefined
     });
-    if (!hasValue(place)) return undefined;
-    const ordinal = placeOrdinal(place);
+    const best = hasContent(row.gameId) && hasValue(parseTournamentGameId(row.gameId)) ? bestPlayerResult(meta.results, player) : undefined;
+    const finalPlace = hasValue(best) ? best.place : place;
+    if (!hasValue(finalPlace)) return undefined;
+    const ordinal = placeOrdinal(finalPlace);
     return hasContent(ordinal) ? ordinal : undefined;
 }
 
