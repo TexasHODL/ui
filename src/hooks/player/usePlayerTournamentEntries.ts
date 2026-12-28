@@ -50,7 +50,7 @@ const EMPTY_UNREGISTRATIONS: TournamentUnregistration[] = [];
  *
  * `tournament_registered.player='<addr>'` on the node's transaction search
  * (the REST GetTxsEvent the rest of the profile uses) gives the tournament id,
- * the register height, and the buy-in plus entry fee. Each id is then read
+ * the register height, and the buy-in and entry fee. Each id is then read
  * with `getTournament`. Unregister refunds come from a parallel
  * `tournament_unregistered` query. A failed registration query leaves the
  * list empty; a failed unregister query keeps the entries and omits refunds.

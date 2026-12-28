@@ -90,11 +90,11 @@ function entryFrom(overrides: Partial<TournamentStateDTO> = {}, reg: Partial<Tou
 const indexerRow = (gameId: string): SessionPrizeRow => ({ gameId, joinBlock: 10, buyIn: 1, cashOut: 0, isPrize: false });
 
 describe("tournament registrations", () => {
-    it("reads the tournament, the register height, and buy-in plus entry fee", () => {
+    it("reads the tournament, the register height, and the buy-in the player paid", () => {
         expect(tournamentRegisteredQuery(PLAYER)).toBe(`tournament_registered.player='${PLAYER}'`);
         const found = tournamentRegistrationsFromTxSearch({ tx_responses: [tx(0, "1059332"), tx(1, "1059000")] }, PLAYER);
         expect(found).toEqual([{ tournamentId: TID, height: REGISTERED_AT, buyIn: 2_000_000, entryFee: 200_000 }]);
-        expect(registrationBuyIn(found[0], { buyIn: "1", entryFee: "1" })).toBe(2_200_000);
+        expect(registrationBuyIn(found[0], { buyIn: "1", entryFee: "1" })).toBe(2_000_000);
     });
 
     it("keeps the earliest registration when the player registered twice", () => {
@@ -115,23 +115,23 @@ describe("finished busted MTT row", () => {
         [entry]
     );
 
-    it("shows no payout and the finishing place, with buy-in plus entry fee", () => {
+    it("shows no payout and the finishing place, with the buy-in the player paid", () => {
         expect(entry.gameId).toBe(`${TID}-t1`);
         expect(entry.tableGameIds).toEqual([`${TID}-t1`]);
         expect(tableGameIdsOf(entry)).toEqual([`${TID}-t1`]);
-        expect(rows).toEqual([{ gameId: `${TID}-t1`, joinBlock: REGISTERED_AT, buyIn: 2_200_000, isPrize: false }]);
+        expect(rows).toEqual([{ gameId: `${TID}-t1`, joinBlock: REGISTERED_AT, buyIn: 2_000_000, isPrize: false }]);
         expect(sessionGameLabel(metas[entry.gameId], entry.gameId)).toEqual({
             title: "Multi-table tournament · Texas Hold'em",
-            detail: "$2.20 buy-in",
+            detail: "$2.00 buy-in",
             filterKey: "Multi-table tournament · Texas Hold'em"
         });
         expect(sessionBustFor(rows[0], rows, metas[entry.gameId], PLAYER)).toEqual({ placeLabel: "6th" });
         expect(tournamentFinishPlaceLabel(entry.gameId, metas[entry.gameId], PLAYER)).toBe("6th");
         expect(settledSessionCashOut(rows[0], true)).toBe(0);
         expect(variantMoneyFromRows(rows, rows, metas, PLAYER)).toEqual({
-            totalBuyIn: 2_200_000,
+            totalBuyIn: 2_000_000,
             totalCashOut: 0,
-            netProfit: -2_200_000,
+            netProfit: -2_000_000,
             excludedOpen: 0
         });
     });
@@ -152,7 +152,7 @@ describe("paid MTT finish", () => {
         expect(row.cashOut).toBe(5_600_000);
         expect(row.leaveBlock).toBe(1_060_060);
         expect(tournamentFinishPlaceLabel(entry.gameId, metas[entry.gameId], PLAYER)).toBe("1st");
-        expect(variantMoneyFromRows([row], [row], metas, PLAYER).netProfit).toBe(5_600_000 - 2_200_000);
+        expect(variantMoneyFromRows([row], [row], metas, PLAYER).netProfit).toBe(5_600_000 - 2_000_000);
     });
 });
 
@@ -199,7 +199,15 @@ describe("tournament record", () => {
     });
 
     it("fills a missing event amount from the tournament options", () => {
-        expect(registrationBuyIn({}, state().options)).toBe(2_200_000);
+        expect(registrationBuyIn({}, state().options)).toBe(2_000_000);
+    });
+
+    it("shows the amount paid whether or not there is an entry fee", () => {
+        expect(registrationBuyIn({ buyIn: 2_000_000, entryFee: 200_000 }, state().options)).toBe(2_000_000);
+        expect(registrationBuyIn({ buyIn: 2_000_000, entryFee: 0 }, state().options)).toBe(2_000_000);
+        expect(registrationBuyIn({ buyIn: 2_000_000 }, { buyIn: "2000000" })).toBe(2_000_000);
+        expect(registrationBuyIn({}, { entryFee: "200000" })).toBeUndefined();
+        expect(registrationBuyIn({}, { buyIn: "invalid" })).toBeUndefined();
     });
 });
 
@@ -311,7 +319,7 @@ describe("directory-wide tournament events", () => {
         const registrations = new Map([[PLAYER, [registration()]]]);
         const records = new Map([[TID.toLowerCase(), state()]]);
         const entries = tournamentEntriesByPlayer(registrations, records, new Map());
-        expect(entries.get(PLAYER)?.[0]).toMatchObject({ tournamentId: TID, buyIn: 2_200_000, status: "finished" });
+        expect(entries.get(PLAYER)?.[0]).toMatchObject({ tournamentId: TID, buyIn: 2_000_000, status: "finished" });
         expect(tournamentEntriesByPlayer(registrations, new Map(), new Map()).get(PLAYER)).toEqual([]);
     });
 });

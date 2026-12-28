@@ -64,7 +64,7 @@ export interface TournamentUnregistration {
 export interface PlayerTournamentEntry {
     tournamentId: string;
     registerHeight: number;
-    /** Buy-in plus entry fee, USDC micro-units. */
+    /** Amount the player paid per entry (the buy-in, fees included), USDC micro-units. */
     buyIn: number;
     /** `<tournamentId>-t<first table>`. */
     gameId: string;
@@ -97,12 +97,6 @@ function eventMicro(value: string | undefined): number | undefined {
     if (!hasContent(value) || !/^\d+$/.test(value)) return undefined;
     const parsed = Number(value);
     return Number.isSafeInteger(parsed) ? parsed : undefined;
-}
-
-/** A missing entry fee is none. An entry fee that isn't a digit string is not zero. */
-function feeMicro(value: string | undefined): number | undefined {
-    if (!hasContent(value)) return 0;
-    return eventMicro(value);
 }
 
 function txSucceeded(tx: Record<string, unknown>): boolean {
@@ -180,19 +174,16 @@ export function earliestRegistrations(registrations: TournamentRegistration[]): 
 }
 
 /**
- * Buy-in plus entry fee, in micro-USDC. The event amounts win. A missing piece
- * falls back to the tournament options; a missing entry fee is none.
+ * What the player paid per entry, in micro-USDC. The creator's entry fee and the
+ * protocol fee both come out of the buy-in, so neither is added to it. The event
+ * amount wins; a missing one falls back to the tournament options.
  */
 export function registrationBuyIn(
     registration: Pick<TournamentRegistration, "buyIn" | "entryFee">,
     options: { buyIn?: string; entryFee?: string }
 ): number | undefined {
     const buyIn = hasValue(registration.buyIn) ? registration.buyIn : eventMicro(options.buyIn);
-    if (!hasValue(buyIn)) return undefined;
-    const fee = hasValue(registration.entryFee) ? registration.entryFee : feeMicro(options.entryFee);
-    if (!hasValue(fee)) return undefined;
-    const total = buyIn + fee;
-    return Number.isSafeInteger(total) ? total : undefined;
+    return hasValue(buyIn) && Number.isSafeInteger(buyIn) ? buyIn : undefined;
 }
 
 /** Every table of a tournament (`<id>-t1`, `<id>-t2`, â€¦). `t1` when the record lists none yet. */
@@ -489,7 +480,7 @@ function labelMeta(source: GamePrizeMeta): GamePrizeMeta {
  *
  * The table record's results are the seats at that table, not the tournament
  * standings, and its min buy-in is 0 (stacks are chips). The entry's results
- * are what the bust cell reads, and the buy-in plus entry fee is the stake the
+ * are what the bust cell reads, and the buy-in (fees included) is the stake the
  * label shows instead of "$0.00 buy-in". A hand on another table of the same
  * tournament borrows the label when that table's own record hasn't loaded.
  */
