@@ -4,7 +4,7 @@
 
 import { BettingLimit } from "@block52/poker-vm-sdk";
 import { coerceScheduledStartTimeMs } from "./convertUtils";
-import { hasContent, hasValue, isBlank, isNumber, isRecord, isString } from "@block52/ui-sdk/helpers";
+import { hasContent, hasElements, hasValue, isBlank, isNumber, isRecord, isString } from "@block52/ui-sdk/helpers";
 import { truncateMiddle } from "@block52/poker-ui-core/utils/stringUtils";
 import { formatMicroUsd } from "@block52/poker-ui-core/utils/moneyDisplay";
 
@@ -395,6 +395,18 @@ export interface GamePayoutPlace {
     amount: string;
 }
 
+/** Best (lowest place number) result for a player. A re-entry leaves the earlier bust in the list. */
+export function bestPlayerResult(results: GameResultPlace[] | undefined, player: string): GameResultPlace | undefined {
+    if (!hasElements(results)) return undefined;
+    const want = player.toLowerCase();
+    let best: GameResultPlace | undefined;
+    for (const result of results) {
+        if (result.playerId.toLowerCase() !== want) continue;
+        if (!hasValue(best) || result.place < best.place) best = result;
+    }
+    return best;
+}
+
 /** True finishing place from gameState.results[].place (not finishing_order index). */
 export function placeFromGameResults(results: GameResultPlace[] | undefined, player: string): number | undefined {
     if (!results?.length || !player) return undefined;
@@ -574,6 +586,8 @@ export function formatActionAmount(raw: string | undefined, format: ChainGameFor
 export interface GamePrizeMeta {
     format?: ChainGameFormat;
     results?: GameResultPlace[];
+    /** Lowercase address of a re-entered player still playing, whose earlier results are not final. */
+    activeReentryPlayer?: string;
     payouts?: GamePayoutPlace[];
     /** Chain variant string, e.g. "texas-holdem". Absent when the game record has none. */
     variant?: string;

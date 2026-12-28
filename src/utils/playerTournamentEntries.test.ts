@@ -1,12 +1,13 @@
 import type { TournamentStateDTO } from "@block52/poker-ui-core/types/tournament";
 import { sessionBustFor, sessionLeaveBlock } from "./sessionBust";
-import { sessionGameLabel } from "./sessionGameDisplay";
+import { sessionGameLabel, sessionPrizePlaceLabel } from "./sessionGameDisplay";
 import { settledSessionCashOut, variantMoneyFromRows } from "./profileHistoryStats";
 import type { SessionPrizeRow } from "./playerPrizeClaims";
 import {
     earliestRegistrations,
     firstTournamentTableGameId,
     mergeTournamentSessionRows,
+    paidTournamentPrize,
     tableGameIdsOf,
     tournamentTableGameIds,
     readTournamentRecord,
@@ -153,6 +154,100 @@ describe("paid MTT finish", () => {
         expect(row.leaveBlock).toBe(1_060_060);
         expect(tournamentFinishPlaceLabel(entry.gameId, metas[entry.gameId], PLAYER)).toBe("1st");
         expect(variantMoneyFromRows([row], [row], metas, PLAYER).netProfit).toBe(5_600_000 - 2_200_000);
+    });
+});
+
+describe("MTT re-entry", () => {
+    const player = "b521xlxpvkmqvggx88kjtsndawdwcrjrkj6p2x8wcw";
+    const tid = "0x3d7071d919cc9bbfcb3874b9cd6be03f063bf95213161fbcb7b8baafff3fbd68";
+    const results = [
+        { place: 8, playerId: player, payout: "0" },
+        { place: 3, playerId: "b521third", payout: "2560000" },
+        { place: 2, playerId: "b521second", payout: "3840000" },
+        { place: 1, playerId: player, payout: "6400000" }
+    ];
+    const hands = [{ game_id: tid + "-t1", block_height: 1_703_870 }];
+
+    function build(overrides: Partial<TournamentStateDTO> = {}): PlayerTournamentEntry {
+        const built = tournamentEntryFromRegistration(
+            registration({ tournamentId: tid, height: 1_703_327 }),
+            state({
+                tournamentId: tid,
+                tables: [{ tableId: tid + "/t1", ordinal: 1, players: [], broken: false, handNumber: 63, atBoundary: true }],
+                results,
+                ...overrides
+            }),
+            player
+        );
+        if (!built) throw new Error("expected a tournament entry");
+        return built;
+    }
+
+    it.each([
+        ["worst to best", results],
+        ["best to worst", [...results].reverse()]
+    ])("shows the win and its payout after an earlier bust (%s)", (_order, ordered) => {
+        const entry = build({ results: ordered });
+        const rows = mergeTournamentSessionRows([], [entry], hands, player);
+        const metas = sessionMetasWithTournamentEntries({ [entry.gameId]: { format: "tournament", variant: "texas-holdem" } }, [entry]);
+        expect(tournamentFinishPlaceLabel(entry.gameId, metas[entry.gameId], player)).toBe("1st");
+        expect(paidTournamentPrize(entry, player)).toBe(6_400_000);
+        expect(tournamentSessionCashOut(entry, player)).toBe(6_400_000);
+        expect(rows[0].cashOut).toBe(6_400_000);
+        expect(rows[0].leaveBlock).toBe(1_703_870);
+        const open: SessionPrizeRow = { gameId: entry.gameId, joinBlock: entry.registerHeight, buyIn: 4_000_000, isPrize: false };
+        expect(sessionBustFor(open, [open], metas[entry.gameId], player)).toBeUndefined();
+    });
+
+    it("keeps the indexer cash-out on an existing row and shows the winning place", () => {
+        const entry = build();
+        const indexed: SessionPrizeRow = { gameId: entry.gameId, joinBlock: 1_703_327, buyIn: 4_000_000, cashOut: 12_800_000, isPrize: false };
+        const rows = mergeTournamentSessionRows([indexed], [entry], hands, player);
+        const metas = sessionMetasWithTournamentEntries({ [entry.gameId]: { format: "tournament" } }, [entry]);
+        expect(rows).toEqual([indexed]);
+        expect(sessionBustFor(rows[0], rows, metas[entry.gameId], player)).toBeUndefined();
+        expect(tournamentFinishPlaceLabel(entry.gameId, metas[entry.gameId], player)).toBe("1st");
+        const prize = { ...indexed, cashOut: 6_400_000, isPrize: true };
+        expect(sessionPrizePlaceLabel(prize, metas[entry.gameId], player)).toBe("1st");
+    });
+
+    it("shows the best unpaid place when the re-entry also busted", () => {
+        const entry = build({
+            results: [
+                { place: 8, playerId: player, payout: "0" },
+                { place: 5, playerId: player, payout: "0" },
+                { place: 1, playerId: "b521other", payout: "6400000" }
+            ]
+        });
+        const rows = mergeTournamentSessionRows([], [entry], hands, player);
+        const metas = sessionMetasWithTournamentEntries({}, [entry]);
+        expect(rows[0].cashOut).toBeUndefined();
+        expect(rows[0].leaveBlock).toBeUndefined();
+        expect(sessionBustFor(rows[0], rows, metas[entry.gameId], player)).toEqual({ placeLabel: "5th" });
+        expect(tournamentFinishPlaceLabel(entry.gameId, metas[entry.gameId], player)).toBe("5th");
+    });
+
+    it("does not treat a re-entered player who is still playing as busted", () => {
+        const earlier = [{ place: 8, playerId: player, payout: "0" }];
+        const playing = build({
+            status: "running",
+            results: earlier,
+            entrants: [{ address: player, status: "playing", stack: "5000", reentries: 1 }]
+        });
+        const open: SessionPrizeRow = { gameId: playing.gameId, joinBlock: playing.registerHeight, buyIn: 4_000_000, isPrize: false };
+        const metas = sessionMetasWithTournamentEntries({}, [playing]);
+        expect(sessionBustFor(open, [open], metas[playing.gameId], player)).toBeUndefined();
+        expect(tournamentFinishPlaceLabel(playing.gameId, metas[playing.gameId], player)).toBeUndefined();
+        expect(mergeTournamentSessionRows([], [playing], hands, player)[0].cashOut).toBeUndefined();
+
+        const busted = build({
+            status: "running",
+            results: earlier,
+            entrants: [{ address: player, status: "busted", stack: "0" }]
+        });
+        expect(sessionBustFor(open, [open], sessionMetasWithTournamentEntries({}, [busted])[busted.gameId], player)).toEqual({
+            placeLabel: "8th"
+        });
     });
 });
 

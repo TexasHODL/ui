@@ -21,7 +21,7 @@ import { prizeMicroIsPositive } from "./prizeDisplay";
 import { parseTournamentGameId, tournamentGameId } from "@block52/poker-ui-core/utils/tableUrl";
 import { gameIdFromTableId } from "@block52/poker-ui-core/utils/tournamentFollow";
 import { parseTournamentState } from "@block52/poker-ui-core/utils/tournamentBlinds";
-import { placeOrdinal, type GamePrizeMeta, type GameResultPlace } from "./transactionUtils";
+import { bestPlayerResult, placeOrdinal, type GamePrizeMeta, type GameResultPlace } from "./transactionUtils";
 import type { SessionPrizeRow } from "./playerPrizeClaims";
 
 /** Every successful tournament registration. The node accepts this event query. */
@@ -72,6 +72,8 @@ export interface PlayerTournamentEntry {
     tableGameIds?: string[];
     status: TournamentStateDTO["status"];
     results: GameResultPlace[];
+    /** Lowercase address of the player when they re-entered and are still playing. */
+    activeReentryPlayer?: string;
     /** Unregister refund, micro-USDC, when they left before the start. */
     refund?: number;
     /** Block the refund was committed in, when they unregistered. */
@@ -265,7 +267,7 @@ export function tournamentEntryFromRegistration(
     if (!hasContent(player) || state.tournamentId.toLowerCase() !== registration.tournamentId.toLowerCase()) return undefined;
     const buyIn = registrationBuyIn(registration, state.options);
     if (!hasValue(buyIn)) return undefined;
-    return {
+    const entry: PlayerTournamentEntry = {
         tournamentId: state.tournamentId,
         registerHeight: registration.height,
         buyIn,
@@ -274,11 +276,25 @@ export function tournamentEntryFromRegistration(
         status: state.status,
         results: resultPlaces(state.results)
     };
+    const want = player.toLowerCase();
+    if (
+        state.status === "running" &&
+        hasValue(bestPlayerResult(entry.results, player)) &&
+        hasElements(state.entrants) &&
+        state.entrants.some(
+            entrant =>
+                isString(entrant.address) &&
+                entrant.address.toLowerCase() === want &&
+                (entrant.status === "playing" || (entrant.status === "registered" && isNumber(entrant.reentries) && entrant.reentries > 0))
+        )
+    ) {
+        entry.activeReentryPlayer = want;
+    }
+    return entry;
 }
 
 function ownResult(results: GameResultPlace[], player: string): GameResultPlace | undefined {
-    const want = player.toLowerCase();
-    return results.find(result => result.playerId.toLowerCase() === want);
+    return bestPlayerResult(results, player);
 }
 
 /** Payout of a finished tournament, when the player cashed. 0 stays off the row so the bust cell can show the place. */
@@ -297,6 +313,7 @@ function paidCashOut(entry: PlayerTournamentEntry, player: string): number | und
 /** In the results with nothing paid. The row stays open so the bust cell can show 0.00 and the place. */
 function unpaidResult(entry: PlayerTournamentEntry, player: string): boolean {
     if (!hasContent(player)) return false;
+    if (entry.activeReentryPlayer === player.toLowerCase()) return false;
     const mine = ownResult(entry.results, player);
     if (!hasValue(mine) || !hasContent(mine.payout)) return false;
     return !prizeMicroIsPositive(mine.payout);
@@ -507,6 +524,7 @@ export function sessionMetasWithTournamentEntries(
             ...current,
             format: hasValue(current.format) ? current.format : "tournament",
             ...(hasElements(entry.results) ? { results: entry.results } : {}),
+            ...(hasContent(entry.activeReentryPlayer) ? { activeReentryPlayer: entry.activeReentryPlayer } : {}),
             ...(hasContent(stake) ? { minBuyIn: stake, maxBuyIn: stake } : {})
         };
     }
@@ -529,6 +547,7 @@ export function sessionMetasWithTournamentEntries(
  */
 export function tournamentFinishPlaceLabel(gameId: string, meta: GamePrizeMeta | undefined, player: string | undefined): string | undefined {
     if (!hasValue(parseTournamentGameId(gameId)) || !hasValue(meta) || !hasContent(player) || !hasElements(meta.results)) return undefined;
+    if (meta.activeReentryPlayer === player.toLowerCase()) return undefined;
     const mine = ownResult(meta.results, player);
     if (!hasValue(mine)) return undefined;
     const ordinal = placeOrdinal(mine.place);

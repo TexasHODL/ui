@@ -17,7 +17,7 @@ import { hasContent, hasElements, hasValue, isNumber, isRecord, isString } from 
 import { handEndedQuery } from "./handReplay";
 import type { SessionPrizeRow } from "./playerPrizeClaims";
 import { prizeMicroIsPositive } from "./prizeDisplay";
-import { placeOrdinal, type GamePrizeMeta, type GameResultPlace, type GameSeatSnapshot } from "./transactionUtils";
+import { bestPlayerResult, placeOrdinal, type GamePrizeMeta, type GameResultPlace, type GameSeatSnapshot } from "./transactionUtils";
 
 /** Cash-out cell for a confirmed out-of-the-money finish. Amount is always 0. */
 export interface SessionBust {
@@ -56,8 +56,7 @@ function latestOpenIndex(rows: SessionPrizeRow[], gameId: string): number {
 
 function resultFor(results: GameResultPlace[] | undefined, player: string): GameResultPlace | undefined {
     if (!hasElements(results) || !hasContent(player)) return undefined;
-    const want = player.toLowerCase();
-    return results.find(result => result.playerId.toLowerCase() === want);
+    return bestPlayerResult(results, player);
 }
 
 /** A recorded payout of 0. A missing or non-digit payout is not proof they cashed nothing. */
@@ -99,6 +98,7 @@ export function sessionBustFor(
     const index = rows.indexOf(row);
     if (index < 0 || latestOpenIndex(rows, row.gameId) !== index) return undefined;
     if (!hasContent(player) || !hasValue(meta) || !isTournamentFormat(meta.format)) return undefined;
+    if (meta.activeReentryPlayer === player.toLowerCase()) return undefined;
     const own = resultFor(meta.results, player);
     if (hasValue(own)) {
         if (!payoutIsUnpaid(own.payout)) return undefined;
