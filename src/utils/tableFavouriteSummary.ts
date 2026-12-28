@@ -53,7 +53,7 @@ export function summarizeFavouriteSetup(setup: FavouriteSetup, nowMs: number): T
             game: formatTableGameDisplay(GameVariant.TEXAS_HOLDEM, BettingLimit.NO_LIMIT),
             seats: `${values.seatsPerTable} per table · ${values.minEntrants}–${values.maxEntrants} entrants`,
             blinds: blindText(opening?.smallBlind ?? 0, opening?.bigBlind ?? 0, setup.blinds.choice, setup.levelMinutes),
-            buyIn: `$${values.buyIn}${Number.isFinite(entryFee) && entryFee > 0 ? ` + $${values.entryFee} fee` : ""}${values.allowRebuys ? " · rebuys" : ""}`,
+            buyIn: `$${values.buyIn}${Number.isFinite(entryFee) && entryFee > 0 ? ` (includes $${values.entryFee} creator fee)` : ""}${values.allowRebuys ? " · rebuys" : ""}`,
             startingStack: `${values.startingStack} chips`,
             start,
             feeMicro: built.feeMicro
