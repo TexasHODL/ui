@@ -34,10 +34,22 @@ export interface HandOutcome {
  * What happened to the wallet in a hand, from its end status and winnings.
  * `format` is the table's format; while it's unknown, a win shows without
  * units rather than guessing chips or USDC.
+ *
+ * `chainWon` is the winnings worked out from the chain for a row the indexer
+ * recorded with none although the wallet reached the end of the hand: the
+ * indexer reads winners from the end snapshot, which is empty when the hand
+ * stopped at the showdown frame before payout (so a showdown win read "Lost").
+ * While that chain read hasn't answered, such a row says "Showdown" rather
+ * than "Lost".
  */
-export function describeHandOutcome(hand: Pick<PlayerHand, "status" | "won_amount">, format: GameFormat | undefined): HandOutcome {
-    if (hand.won_amount > 0) {
-        const amount = hasValue(format) ? formatAmount(String(hand.won_amount), undefined, isTournamentFormat(format)) : hand.won_amount.toLocaleString();
+export function describeHandOutcome(
+    hand: Pick<PlayerHand, "status" | "won_amount">,
+    format: GameFormat | undefined,
+    chainWon?: number
+): HandOutcome {
+    const wonAmount = hand.won_amount > 0 ? hand.won_amount : (chainWon ?? 0);
+    if (wonAmount > 0) {
+        const amount = hasValue(format) ? formatAmount(String(wonAmount), undefined, isTournamentFormat(format)) : wonAmount.toLocaleString();
         return { label: `Won ${amount}`, tone: "won" };
     }
     switch (hand.status) {
@@ -48,6 +60,9 @@ export function describeHandOutcome(hand: Pick<PlayerHand, "status" | "won_amoun
         case "":
             return { label: "Left the table", tone: "neutral" };
         default:
+            if (chainWon === undefined && hand.status !== PlayerStatus.FOLDED && hand.status !== PlayerStatus.BUSTED) {
+                return { label: "Showdown", tone: "neutral" };
+            }
             return { label: "Lost", tone: "lost" };
     }
 }

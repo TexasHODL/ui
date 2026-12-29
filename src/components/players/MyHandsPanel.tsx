@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { Link } from "react-router-dom";
 import { HandHistoryCards } from "../explorer/HandHistoryCards";
 import { ExplorerEmpty, ExplorerError, ExplorerLoading, ExplorerPanel, ExplorerReloadButton } from "../explorer/ExplorerPanel";
@@ -20,7 +20,11 @@ import { tableUrl } from "@block52/poker-ui-core/utils/tableUrl";
 import type { PlayerHand } from "@block52/poker-ui-core/types/players";
 import styles from "../../pages/explorer/AllAccountsPage.module.css";
 
-const PAGE_SIZE = 25;
+// The indexer allows up to 1000 rows a page. 25 made a long history (900+ hands)
+// about 38 requests one after another before the list was complete.
+const PAGE_SIZE = 1000;
+/** Rows whose chain data is asked for before any row reports being on screen. */
+const FIRST_ROWS = 12;
 
 const toneClass: Record<HandOutcomeTone, string> = {
     won: "text-green-400 font-semibold",
@@ -55,7 +59,12 @@ export function MyHandsPanel({ address, linkProfile = false }: MyHandsPanelProps
     );
     const recovered = useRecoveredHands(wallet, hands, complete, networks);
     const displayed = useMemo(() => mergeHistoryHands(hands, recovered.hands), [hands, recovered.hands]);
-    const cardMap = useHandHistoryCards(displayed, wallet, recovered.states, networks);
+    const { cards: cardMap, request: requestCards } = useHandHistoryCards(displayed, wallet, recovered.states, networks);
+    // Recovered hands were rebuilt from the chain, so their own won_amount is already right.
+    const recoveredKeys = useMemo(() => new Set(recovered.hands.map(handKey)), [recovered.hands]);
+    useEffect(() => {
+        for (const hand of displayed.slice(0, FIRST_ROWS)) requestCards(handKey(hand));
+    }, [displayed, requestCards]);
     const formats = useTableFormats(useMemo(() => displayed.map(h => h.game_id), [displayed]));
     const count = Math.max(total, displayed.length);
 
@@ -105,8 +114,13 @@ export function MyHandsPanel({ address, linkProfile = false }: MyHandsPanelProps
                             <HandRow
                                 key={handKey(hand)}
                                 hand={hand}
-                                outcome={describeHandOutcome(hand, formats.get(hand.game_id))}
+                                outcome={describeHandOutcome(
+                                    hand,
+                                    formats.get(hand.game_id),
+                                    recoveredKeys.has(handKey(hand)) ? hand.won_amount : cardMap.get(handKey(hand))?.wonAmount
+                                )}
                                 cards={cardMap.get(handKey(hand))}
+                                onNear={requestCards}
                             />
                         ))}
                     </ul>
@@ -134,11 +148,42 @@ export function MyHandsPanel({ address, linkProfile = false }: MyHandsPanelProps
     );
 }
 
-function HandRow({ hand, outcome, cards }: { hand: PlayerHand; outcome: { label: string; tone: HandOutcomeTone }; cards?: HistoryHandCards }) {
+function HandRow({
+    hand,
+    outcome,
+    cards,
+    onNear
+}: {
+    hand: PlayerHand;
+    outcome: { label: string; tone: HandOutcomeTone };
+    cards?: HistoryHandCards;
+    /** Called with the hand's key when the row is on screen or close to it. */
+    onNear: (key: string) => void;
+}) {
     const replayUrl = `${tableUrl(hand.game_id)}?hand=${hand.hand_number}`;
+    const rowRef = useRef<HTMLLIElement | null>(null);
+    const key = handKey(hand);
+    useEffect(() => {
+        const element = rowRef.current;
+        if (!element || typeof IntersectionObserver === "undefined") {
+            onNear(key);
+            return;
+        }
+        const observer = new IntersectionObserver(
+            entries => {
+                if (entries.some(entry => entry.isIntersecting)) {
+                    onNear(key);
+                    observer.disconnect();
+                }
+            },
+            { rootMargin: "600px 0px" }
+        );
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [key, onNear]);
     const board = displayBoard(hand.community_cards, cards?.board);
     return (
-        <li className="px-3 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
+        <li ref={rowRef} className="px-3 sm:px-4 py-3 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-4">
             <div className="flex-1 min-w-0">
                 <div className="flex items-baseline gap-2 flex-wrap">
                     <Link to={replayUrl} className="text-white font-semibold hover:underline">

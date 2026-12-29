@@ -205,6 +205,33 @@ async function stateAtHeights(
 }
 
 /**
+ * The masked public state of a finished hand together with the next hand's
+ * state when the next hand started in the same block. The next state carries
+ * the stacks after the pot was paid, which is how a win is found when the
+ * end snapshot's `winners` is empty (the showdown frame before payout).
+ */
+export async function loadPublicHandSnapshots(
+    gameId: string,
+    handNumber: number,
+    blockHeight: number,
+    networks: NetworkEndpoints[],
+    rpcFor: (rpc: string) => Pick<HistoryRpc, "abciQuery">,
+    signal?: AbortSignal
+): Promise<{ state: TexasHoldemStateDTO; nextState?: TexasHoldemStateDTO } | null> {
+    if (!Number.isInteger(blockHeight) || blockHeight < 1) return null;
+    for (const network of networks) {
+        if (signal?.aborted) return null;
+        try {
+            const found = await statesAroundHandEnd(rpcFor(network.rpc), gameId, handNumber, blockHeight, signal);
+            if (found) return found;
+        } catch (err) {
+            console.error(`Public state for ${gameId} hand ${handNumber} on ${network.name}:`, err);
+        }
+    }
+    return null;
+}
+
+/**
  * The masked public state of a finished hand. `blockHeight` is the end block
  * when the indexer recorded one; the block before it is the hand when the
  * next hand started in the same block.
