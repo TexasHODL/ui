@@ -43,6 +43,10 @@ export interface HistoryHandCards {
      * none). Undefined when the snapshots can't tell.
      */
     wonAmount?: number;
+    /** Block time of the hand end, for rows the indexer gave no ended_at. */
+    endedAt?: string;
+    /** Viewer seat from the end state, for rows found from chain actions. */
+    seat?: number;
 }
 
 /**

@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef } from "react";
+import type { TexasHoldemStateDTO } from "@block52/poker-vm-sdk";
 import { Link } from "react-router-dom";
 import { HandHistoryCards } from "../explorer/HandHistoryCards";
 import { ExplorerEmpty, ExplorerError, ExplorerLoading, ExplorerPanel, ExplorerReloadButton } from "../explorer/ExplorerPanel";
 import { NETWORK_PRESETS, useNetwork } from "../../context/NetworkContext";
 import { useMyHandHistory } from "../../hooks/player/useMyHandHistory";
-import { useRecoveredHands } from "../../hooks/player/useRecoveredHands";
+import { useChainPlayedHands } from "../../hooks/player/useChainPlayedHands";
 import { useHandHistoryCards } from "../../hooks/player/useHandHistoryCards";
 import { useIndexerStatus } from "../../hooks/player/useIndexerStatus";
 import { useTableFormats } from "../../hooks/player/useTableFormats";
@@ -23,6 +24,7 @@ import styles from "../../pages/explorer/AllAccountsPage.module.css";
 // The indexer allows up to 1000 rows a page. 25 made a long history (900+ hands)
 // about 38 requests one after another before the list was complete.
 const PAGE_SIZE = 1000;
+const NO_SEEDED_STATES: ReadonlyMap<string, TexasHoldemStateDTO> = new Map();
 /** Rows whose chain data is asked for before any row reports being on screen. */
 const FIRST_ROWS = 12;
 
@@ -52,16 +54,16 @@ export function MyHandsPanel({ address, linkProfile = false }: MyHandsPanelProps
     const { currentNetwork } = useNetwork();
     const indexerStatus = useIndexerStatus();
     const networks = useMemo(() => historyNetworks(currentNetwork, NETWORK_PRESETS), [currentNetwork]);
-    const { hands, total, loading, error, hasMore, complete, loadMore, reload } = useMyHandHistory(
+    const { hands, total, loading, error, hasMore, loadMore, reload } = useMyHandHistory(
         wallet,
         `${currentNetwork.name}|${currentNetwork.rest}`,
         PAGE_SIZE
     );
-    const recovered = useRecoveredHands(wallet, hands, complete, networks);
+    const recovered = useChainPlayedHands(wallet, networks);
     const displayed = useMemo(() => mergeHistoryHands(hands, recovered.hands), [hands, recovered.hands]);
-    const { cards: cardMap, request: requestCards } = useHandHistoryCards(displayed, wallet, recovered.states, networks);
+    const { cards: cardMap, request: requestCards } = useHandHistoryCards(displayed, wallet, NO_SEEDED_STATES, networks);
     // Recovered hands were rebuilt from the chain, so their own won_amount is already right.
-    const recoveredKeys = useMemo(() => new Set(recovered.hands.map(handKey)), [recovered.hands]);
+    const recoveredKeys = useMemo(() => new Set(recovered.hands.map(handKey).filter(key => !hands.some(hand => handKey(hand) === key))), [recovered.hands, hands]);
     useEffect(() => {
         for (const hand of displayed.slice(0, FIRST_ROWS)) requestCards(handKey(hand));
     }, [displayed, requestCards]);
@@ -95,7 +97,7 @@ export function MyHandsPanel({ address, linkProfile = false }: MyHandsPanelProps
                     </ExplorerEmpty>
                 ) : error && isEmpty(hands) ? (
                     <ExplorerError>{error}</ExplorerError>
-                ) : isEmpty(displayed) && (loading || recovered.recovering || (complete && !recovered.searched)) ? (
+                ) : isEmpty(displayed) && (loading || recovered.loading) ? (
                     <ExplorerLoading label="Loading your hands…" />
                 ) : isEmpty(displayed) ? (
                     <ExplorerEmpty>
@@ -109,6 +111,10 @@ export function MyHandsPanel({ address, linkProfile = false }: MyHandsPanelProps
                         </Link>
                     </ExplorerEmpty>
                 ) : (
+                    <>
+                    {recovered.loading && (
+                        <p className="px-3 sm:px-4 py-2 text-xs text-gray-400 border-b border-white/5" role="status">Loading more hands…</p>
+                    )}
                     <ul className="divide-y divide-white/5">
                         {displayed.map(hand => (
                             <HandRow
@@ -117,19 +123,21 @@ export function MyHandsPanel({ address, linkProfile = false }: MyHandsPanelProps
                                 outcome={describeHandOutcome(
                                     hand,
                                     formats.get(hand.game_id),
-                                    recoveredKeys.has(handKey(hand)) ? hand.won_amount : cardMap.get(handKey(hand))?.wonAmount
+                                    cardMap.get(handKey(hand))?.wonAmount ?? (recoveredKeys.has(handKey(hand)) ? hand.won_amount : undefined)
                                 )}
                                 cards={cardMap.get(handKey(hand))}
                                 onNear={requestCards}
                             />
                         ))}
                     </ul>
+                    </>
                 )}
 
                 {hasContent(wallet) && hasElements(displayed) && (
                     <div className="px-3 sm:px-4 py-3 flex flex-col items-center gap-2 border-t border-white/5">
                         {error && <p className="text-sm text-red-400">{error}</p>}
                         <p className="text-xs text-gray-400">{historyCountLabel(displayed.length, total)}</p>
+                        {recovered.loading && <p className="text-xs text-gray-400" role="status">Loading more hands…</p>}
                         {hasMore && (
                             <button
                                 type="button"
@@ -189,7 +197,7 @@ function HandRow({
                     <Link to={replayUrl} className="text-white font-semibold hover:underline">
                         Hand #{hand.hand_number}
                     </Link>
-                    <span className="text-xs text-gray-400">Seat {hand.seat}</span>
+                    {(hand.seat > 0 || (cards?.seat ?? 0) > 0) && <span className="text-xs text-gray-400">Seat {hand.seat > 0 ? hand.seat : cards?.seat}</span>}
                     <span className={`text-sm ${toneClass[outcome.tone]}`}>{outcome.label}</span>
                 </div>
                 <p className="mt-0.5 text-xs text-gray-400 truncate">
@@ -198,7 +206,7 @@ function HandRow({
                         {truncateMiddle(hand.game_id, 8, 6)}
                     </span>
                     {" · "}
-                    {hand.ended_at ? formatTimestampRelative(hand.ended_at) : `block ${hand.block_height.toLocaleString()}`}
+                    {hand.ended_at || cards?.endedAt ? formatTimestampRelative(hand.ended_at || cards?.endedAt || "") : `block ${hand.block_height.toLocaleString()}`}
                 </p>
                 <HandHistoryCards seats={cards?.seats ?? []} />
             </div>

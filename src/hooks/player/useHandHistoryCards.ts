@@ -6,6 +6,12 @@ import type { PlayerHand } from "@block52/poker-ui-core/types/players";
 import { handKey } from "../../utils/handHistory";
 import { cardsForHistoryHand, chainWonAmount, outcomeNeedsChain, type HistoryHandCards } from "../../utils/handHistoryCards";
 import { loadPublicHandSnapshots, mapPool } from "../../utils/handHistoryRecover";
+import { handEndedQuery, handStartedQuery, parseGameStateJson, parseTxSearchHeight } from "../../utils/handReplay";
+import { assignRevealedCards, contestedSeats, handCompletedFromTxSearch, type HandCompletedInfo } from "../../utils/handHistoryReveal";
+import { GAME_STATE_PATH, ownHoleCards, parseBlockTime } from "../../utils/replayCards";
+import { encodeGameStateRequest, parseAbciStringResponse } from "../../utils/abciQuery";
+import { getCosmosAddress, getCosmosMnemonic } from "../../utils/cosmos/storage";
+import { signQueryMessage } from "../../utils/cosmos/signing";
 
 /** Chain lookups in flight at once. */
 const CONCURRENCY = 4;
@@ -81,18 +87,112 @@ export function useHandHistoryCards(
                     const hand = byKey.get(key);
                     if (!hand) return;
                     attempted.current.add(key);
+                    let finished = false;
+                    try {
+                    let completed: HandCompletedInfo | null = null;
+                    let endHeight = hand.block_height;
+                    try {
+                        const query = handEndedQuery(hand.game_id, hand.hand_number);
+                        for (const network of networksRef.current) {
+                            const body = await rpcFor(network.rpc).txSearch(query, 5, "desc");
+                            completed = handCompletedFromTxSearch(body, hand.game_id, hand.hand_number);
+                            if (completed) break;
+                            const found = parseTxSearchHeight(body);
+                            if (found) { endHeight = found; break; }
+                        }
+                    } catch (err) {
+                        console.error("Hand end lookup failed:", err);
+                    }
+                    if (completed) endHeight = completed.height;
                     const snapshots = await loadPublicHandSnapshots(
                         hand.game_id,
                         hand.hand_number,
-                        hand.block_height,
+                        endHeight,
                         networksRef.current,
                         rpcFor,
                         signal
                     );
-                    if (signal?.aborted || !snapshots) return;
-                    const entry = cardsForHistoryHand(snapshots.state, viewerNow);
-                    const won = outcomeNeedsChain(hand) ? chainWonAmount(snapshots, viewerNow) : undefined;
-                    cache.current.set(key, won === undefined ? entry : { ...entry, wonAmount: won });
+                    if (signal?.aborted) { attempted.current.delete(key); return; }
+                    const entry = snapshots ? cardsForHistoryHand(snapshots.state, viewerNow) : { board: [], seats: [] };
+                    if (completed && completed.board.length > 0 && entry.board.length < completed.board.length) entry.board = completed.board;
+                    if (completed && snapshots && completed.revealed.length > 0) {
+                        const placed = assignRevealedCards(completed.revealed, contestedSeats(snapshots.state));
+                        for (const seat of placed) {
+                            const existing = entry.seats.find(item => item.seat === seat.seat);
+                            if (existing) {
+                                if (existing.cards.length === 0) existing.cards = seat.cards;
+                            } else {
+                                entry.seats.push({
+                                    seat: seat.seat,
+                                    address: seat.address,
+                                    cards: seat.cards,
+                                    yours: seat.address === viewerNow.toLowerCase()
+                                });
+                            }
+                        }
+                        entry.seats.sort((a, b) => Number(b.yours) - Number(a.yours) || a.seat - b.seat);
+                    }
+                    const viewerSeat = snapshots?.state.players?.find(player => player.address?.toLowerCase() === viewerNow.toLowerCase())?.seat;
+                    let endedAt: string | undefined;
+                    try {
+                        for (const network of networksRef.current) {
+                            const seconds = parseBlockTime(await rpcFor(network.rpc).block(endHeight));
+                            endedAt = new Date(seconds * 1000).toISOString();
+                            break;
+                        }
+                    } catch (err) {
+                        console.error("Block time lookup failed:", err);
+                    }
+                    const connected = getCosmosAddress();
+                    const yours = entry.seats.find(seat => seat.yours);
+                    if (connected && getCosmosMnemonic() && connected.toLowerCase() === viewerNow.toLowerCase() && (!yours || yours.cards.length === 0)) {
+                        try {
+                            const startedQuery = handStartedQuery(hand.game_id, hand.hand_number);
+                            let startHeight: number | null = null;
+                            for (const network of networksRef.current) {
+                                startHeight = parseTxSearchHeight(await rpcFor(network.rpc).txSearch(startedQuery, 1, "asc"));
+                                if (startHeight) break;
+                            }
+                            const heights = [startHeight, endHeight > 1 ? endHeight - 1 : endHeight].filter((height): height is number => !!height);
+                            for (const height of heights) {
+                                let cards: string[] | null = null;
+                                for (const network of networksRef.current) {
+                                    try {
+                                        const rpc = rpcFor(network.rpc);
+                                        const timestamp = parseBlockTime(await rpc.block(height));
+                                        const signature = await signQueryMessage(timestamp);
+                                        if (!signature) break;
+                                        const data = encodeGameStateRequest({ gameId: hand.game_id, playerAddress: connected, timestamp, signature });
+                                        const state = parseGameStateJson(parseAbciStringResponse(await rpc.abciQuery(GAME_STATE_PATH, data, height))).state;
+                                        if (state.handNumber !== hand.hand_number) continue;
+                                        cards = ownHoleCards(state, connected);
+                                        if (cards) break;
+                                    } catch (err) {
+                                        console.error("Own hole cards lookup failed:", err);
+                                    }
+                                }
+                                if (cards && cards.length > 0) {
+                                    const seatNo = viewerSeat ?? hand.seat;
+                                    if (yours) yours.cards = cards;
+                                    else entry.seats.unshift({ seat: seatNo, address: viewerNow.toLowerCase(), cards, yours: true });
+                                    break;
+                                }
+                            }
+                        } catch (err) {
+                            console.error("Own hole cards lookup failed:", err);
+                        }
+                    }
+                    const won = snapshots && outcomeNeedsChain(hand) ? chainWonAmount(snapshots, viewerNow) : undefined;
+                    cache.current.set(key, {
+                        ...entry,
+                        ...(won === undefined ? {} : { wonAmount: won }),
+                        ...(endedAt ? { endedAt } : {}),
+                        ...(viewerSeat ? { seat: viewerSeat } : {})
+                    });
+                    finished = true;
+                } finally {
+                    if (!finished && signal?.aborted) attempted.current.delete(key);
+                }
                 }, signal);
                 if (signal?.aborted) return;
                 setCards(new Map(cache.current));
