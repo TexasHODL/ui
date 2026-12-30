@@ -135,8 +135,8 @@ export class CosmosApi extends HTTPClient {
  */
 export class CometRpcApi extends HTTPClient {
     /** Txs matching a CometBFT event query, e.g. `hand_ended.game_id='0x…'`. */
-    public txSearch = (query: string, perPage = 1, orderBy: "asc" | "desc" = "desc") =>
-        this.get(`tx_search?query=${encodeURIComponent(`"${query}"`)}&per_page=${perPage}&order_by=${encodeURIComponent(`"${orderBy}"`)}`);
+    public txSearch = (query: string, perPage = 1, orderBy: "asc" | "desc" = "desc", page = 1) =>
+        this.get(`tx_search?query=${encodeURIComponent(`"${query}"`)}&per_page=${perPage}&page=${page}&order_by=${encodeURIComponent(`"${orderBy}"`)}`);
     /** ABCI query of a gRPC method path with hex-encoded protobuf `data`, at `height` (0 = latest). */
     public abciQuery = (path: string, dataHex: string, height: number) =>
         this.get(`abci_query?path=${encodeURIComponent(`"${path}"`)}&data=${dataHex}&height=${height}`);

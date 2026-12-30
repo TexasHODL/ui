@@ -7,7 +7,7 @@
  * and a busted player who was dealt in. Folded and mucked opponents stay hidden.
  */
 
-import { TexasHoldemStateDTO } from "@block52/poker-vm-sdk";
+import { PlayerStatus, TexasHoldemStateDTO } from "@block52/poker-vm-sdk";
 import { captureFinishingHand } from "./finishingHand";
 import type { PlayerHand } from "@block52/poker-ui-core/types/players";
 import { contributionFromActions, type ContributionAction } from "./handContribution";
@@ -37,6 +37,38 @@ export interface HistorySeatCards {
 export interface HistoryHandCards {
     board: string[];
     seats: HistorySeatCards[];
+    /**
+     * What the viewer won in this hand, worked out from the chain snapshots
+     * (the engine's winners, or the next hand's stacks when the end frame has
+     * none). Undefined when the snapshots can't tell.
+     */
+    wonAmount?: number;
+    /** Block time of the hand end, for rows the indexer gave no ended_at. */
+    endedAt?: string;
+    /** Viewer seat from the end state, for rows found from chain actions. */
+    seat?: number;
+}
+
+/**
+ * The viewer's winnings from a hand's end snapshot and, when the next hand
+ * started in the same block, that next snapshot. See wonAmountFromSnapshots.
+ */
+export function chainWonAmount(
+    snapshots: { state: TexasHoldemStateDTO; nextState?: TexasHoldemStateDTO },
+    viewer: string
+): number | undefined {
+    return wonAmountFromSnapshots(viewer, snapshots.state, snapshots.nextState);
+}
+
+/**
+ * True when the indexer's row can't say whether the wallet won: it recorded no
+ * winnings, yet the wallet neither folded nor busted (it reached the end of
+ * the hand). The indexer reads winners from the end snapshot, which is empty
+ * when the hand stopped at the showdown frame, so these rows need the chain.
+ */
+export function outcomeNeedsChain(hand: Pick<PlayerHand, "status" | "won_amount">): boolean {
+    if (hand.won_amount > 0) return false;
+    return hand.status !== PlayerStatus.FOLDED && hand.status !== PlayerStatus.BUSTED;
 }
 
 /**

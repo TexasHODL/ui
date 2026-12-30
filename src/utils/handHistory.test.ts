@@ -55,8 +55,18 @@ describe("handHistory (ui#721)", () => {
         it("names folds, busts, losses and players who left", () => {
             expect(describeHandOutcome({ status: "folded", won_amount: 0 }, GameFormat.CASH)).toEqual({ label: "Folded", tone: "neutral" });
             expect(describeHandOutcome({ status: "busted", won_amount: 0 }, GameFormat.SIT_AND_GO)).toEqual({ label: "Busted", tone: "lost" });
-            expect(describeHandOutcome({ status: "showing", won_amount: 0 }, GameFormat.CASH)).toEqual({ label: "Lost", tone: "lost" });
+            expect(describeHandOutcome({ status: "showing", won_amount: 0 }, GameFormat.CASH, 0)).toEqual({ label: "Lost", tone: "lost" });
             expect(describeHandOutcome({ status: "", won_amount: 0 }, GameFormat.CASH)).toEqual({ label: "Left the table", tone: "neutral" });
+        });
+
+        it("uses the chain's winnings when the indexer recorded none for a showdown win", () => {
+            expect(describeHandOutcome({ status: "showing", won_amount: 0 }, undefined, 1740)).toEqual({ label: "Won 1,740", tone: "won" });
+        });
+
+        it("says Showdown, not Lost, until the chain has settled a row with no recorded winnings", () => {
+            expect(describeHandOutcome({ status: "showing", won_amount: 0 }, GameFormat.CASH)).toEqual({ label: "Showdown", tone: "neutral" });
+            expect(describeHandOutcome({ status: "mucked", won_amount: 0 }, GameFormat.CASH)).toEqual({ label: "Showdown", tone: "neutral" });
+            expect(describeHandOutcome({ status: "folded", won_amount: 0 }, GameFormat.CASH)).toEqual({ label: "Folded", tone: "neutral" });
         });
     });
 

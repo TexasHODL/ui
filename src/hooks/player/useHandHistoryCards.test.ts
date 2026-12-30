@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from "@testing-library/react";
+import { act, renderHook, waitFor } from "@testing-library/react";
 import { PlayerStatus, TexasHoldemStateDTO } from "@block52/poker-vm-sdk";
 import type { NetworkEndpoints } from "../../context/NetworkContext";
 import type { PlayerHand } from "@block52/poker-ui-core/types/players";
@@ -53,8 +53,9 @@ describe("useHandHistoryCards", () => {
         (useCometRpcApiFactory as jest.Mock).mockReturnValue(() => ({ abciQuery }));
 
         const { result } = renderHook(() => useHandHistoryCards([hand], "hero", new Map(), [network]));
-        await waitFor(() => expect(result.current.get("0xabc#15")?.seats).toBeDefined());
-        const shown = result.current.get("0xabc#15");
+        act(() => result.current.request("0xabc#15"));
+        await waitFor(() => expect(result.current.cards.get("0xabc#15")?.seats).toBeDefined());
+        const shown = result.current.cards.get("0xabc#15");
         expect(shown?.board).toEqual(["AH", "KD", "7C", "2S", "9H"]);
         expect(shown?.seats.map(seat => [seat.yours ? "you" : seat.seat, seat.cards])).toEqual([
             ["you", ["QH", "QD"]],
@@ -63,12 +64,58 @@ describe("useHandHistoryCards", () => {
         expect(abciQuery).toHaveBeenCalledTimes(2);
     });
 
+    it("does not ask the chain for a row until the row asks for it", async () => {
+        const abciQuery = jest.fn(async () => abci(JSON.stringify(state)));
+        (useCometRpcApiFactory as jest.Mock).mockReturnValue(() => ({ abciQuery }));
+        const { result } = renderHook(() => useHandHistoryCards([hand], "hero", new Map(), [network]));
+        await new Promise(resolve => setTimeout(resolve, 20));
+        expect(abciQuery).not.toHaveBeenCalled();
+        act(() => result.current.request("0xabc#15"));
+        await waitFor(() => expect(result.current.cards.get("0xabc#15")?.seats).toBeDefined());
+    });
+
+    it("works out a showdown win the indexer recorded with no winnings", async () => {
+        // Table 0x7e98…c96-t1 hand 2: the end frame is the showdown, winners empty,
+        // and the next hand (started in the same block) shows the paid stack.
+        const end = {
+            handNumber: 2,
+            round: "showdown",
+            communityCards: ["QD", "8C", "2S", "6C", "JS"],
+            winners: [],
+            previousActions: [
+                { playerId: "hero", seat: 4, action: "post-big-blind", amount: "20" },
+                { playerId: "hero", seat: 4, action: "raise", amount: "60" },
+                { playerId: "villain", seat: 3, action: "call", amount: "120" }
+            ],
+            players: [
+                { seat: 3, address: "villain", status: PlayerStatus.ACTIVE, stack: "5060", sumOfBets: "10", holeCards: ["X", "X"] },
+                { seat: 4, address: "hero", status: PlayerStatus.SHOWING, stack: "4380", sumOfBets: "20", holeCards: ["JC", "JD"] }
+            ]
+        };
+        const next = {
+            handNumber: 3,
+            round: "preflop",
+            winners: [],
+            players: [{ seat: 4, address: "hero", status: PlayerStatus.ACTIVE, stack: "6120", sumOfBets: "20", holeCards: ["X", "X"] }]
+        };
+        const abciQuery = jest.fn(async (_path: string, _data: string, height: number) =>
+            abci(JSON.stringify(height === 1767313 ? next : end))
+        );
+        (useCometRpcApiFactory as jest.Mock).mockReturnValue(() => ({ abciQuery }));
+        const row: PlayerHand = { ...hand, game_id: "0x7e98", hand_number: 2, seat: 4, block_height: 1767313 };
+        const { result } = renderHook(() => useHandHistoryCards([row], "hero", new Map(), [network]));
+        act(() => result.current.request("0x7e98#2"));
+        await waitFor(() => expect(result.current.cards.get("0x7e98#2")).toBeDefined());
+        expect(result.current.cards.get("0x7e98#2")?.wonAmount).toBe(1760);
+        expect(result.current.cards.get("0x7e98#2")?.seats.map(seat => [seat.yours, seat.cards])).toEqual([[true, ["JC", "JD"]]]);
+    });
+
     it("uses a recovered snapshot without asking the chain again", async () => {
         const abciQuery = jest.fn();
         (useCometRpcApiFactory as jest.Mock).mockReturnValue(() => ({ abciQuery }));
         const seeded = new Map([["0xabc#15", state]]);
         const { result } = renderHook(() => useHandHistoryCards([hand], "hero", seeded, [network]));
-        await waitFor(() => expect(result.current.get("0xabc#15")?.seats[0].yours).toBe(true));
+        await waitFor(() => expect(result.current.cards.get("0xabc#15")?.seats[0].yours).toBe(true));
         expect(abciQuery).not.toHaveBeenCalled();
     });
 });
